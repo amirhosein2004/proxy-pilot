@@ -150,7 +150,7 @@ async fn run_daemon(config_path: &Path) -> Result<()> {
 }
 
 async fn show_status(config_path: &Path) -> Result<()> {
-    let cfg = AppConfig::load(config_path).await?;
+    let cfg = AppConfig::load_raw(config_path).await?;
     let core = build_core(&cfg)?;
     let installed = core.is_installed().await;
     let active = core.active_profile().await.unwrap_or(None);
@@ -168,7 +168,7 @@ async fn add_profile(
     outbound_tag: String,
     priority: Option<u32>,
 ) -> Result<()> {
-    let mut cfg = AppConfig::load(config_path).await?;
+    let mut cfg = AppConfig::load_raw(config_path).await?;
     let next_priority =
         priority.unwrap_or_else(|| cfg.profiles.iter().map(|p| p.priority).max().unwrap_or(0) + 1);
     cfg.add_profile(ProfileConfig {
@@ -186,7 +186,7 @@ async fn import_profiles(
     file_path: Option<&Path>,
     inline_links: &[String],
 ) -> Result<()> {
-    let mut cfg = AppConfig::load(config_path).await?;
+    let mut cfg = AppConfig::load_raw(config_path).await?;
     let lines = read_import_lines(file_path, inline_links).await?;
     let xray = XrayCore::new(
         &cfg.core.binary_path,
@@ -261,7 +261,7 @@ async fn read_import_lines(
 }
 
 async fn remove_profile(config_path: &Path, name: &str) -> Result<()> {
-    let mut cfg = AppConfig::load(config_path).await?;
+    let mut cfg = AppConfig::load_raw(config_path).await?;
     cfg.remove_profile(name)?;
     cfg.save_atomic(config_path).await?;
     println!("Removed profile '{name}'.");
@@ -269,7 +269,7 @@ async fn remove_profile(config_path: &Path, name: &str) -> Result<()> {
 }
 
 async fn list_profiles(config_path: &Path) -> Result<()> {
-    let mut cfg = AppConfig::load(config_path).await?;
+    let mut cfg = AppConfig::load_raw(config_path).await?;
     cfg.profiles.sort_by_key(|p| p.priority);
     for p in &cfg.profiles {
         println!("[{}] {} (tag: {})", p.priority, p.name, p.outbound_tag);

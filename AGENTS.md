@@ -24,7 +24,7 @@ Favor care over speed and use judgment for straightforward tasks:
 1. **Think before coding.** Check assumptions against code and documentation. State assumptions that affect behavior, flag avoidable tradeoffs, and ask before acting on ambiguity that materially changes scope.
 2. **Simplicity first.** Use the least code that fully solves the task. Keep features, options, and abstractions tied to the current request. Never add catch-all `utils.rs` or `helpers.rs` modules.
 3. **Surgical changes.** Follow existing style and keep edits tied to the request. Preserve unrelated code, comments, and formatting. Remove imports, variables, and functions made unused by your change.
-4. **Goal-driven execution.** Define observable success criteria and pair each step with a check. Reproduce bugs with a failing test before fixing them, and verify valid and invalid inputs.
+4. **Goal-driven execution.** Define observable success criteria and pair each step with a check. Reproduce bugs with a failing test before fixing them, and whenever a feature is added or behavior is modified, update unit tests to cover all valid, invalid, and edge-case inputs.
 
 ## Architecture and contracts
 

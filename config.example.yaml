@@ -52,10 +52,11 @@ profiles:
 # 3. Health Probe & Anti-Flapping Settings
 # ------------------------------------------------------------------------------
 probe:
-  interval_secs: 30          # Check active proxy every 30 seconds
-  timeout_secs: 8            # Max wait time per target request
-  failure_threshold: 3       # Consecutive failures before switching profile
+  interval_secs: 5           # Check active proxy every 5 seconds
+  timeout_secs: 4            # Max wait time per target request
+  failure_threshold: 3       # Consecutive failures before switching profile (~15s)
   recovery_threshold: 2      # Consecutive successes before marking recovered
+  max_latency_ms: 2500       # Switch profile if response is slower than 2500ms
 
   targets:
     - name: "gemini"

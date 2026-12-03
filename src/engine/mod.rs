@@ -91,9 +91,24 @@ impl Watchdog {
     }
 
     async fn probe_all_targets(&self) -> Result<(bool, String)> {
+        let max_latency = self.config.probe.max_latency_ms.map(Duration::from_millis);
         for target in &self.config.probe.targets {
             match self.probe.check(target).await? {
-                ProbeOutcome::Healthy { .. } => continue,
+                ProbeOutcome::Healthy { latency, .. } => {
+                    if let Some(limit) = max_latency
+                        && latency > limit
+                    {
+                        return Ok((
+                            false,
+                            format!(
+                                "{} too slow ({}ms > {}ms)",
+                                target.name,
+                                latency.as_millis(),
+                                limit.as_millis()
+                            ),
+                        ));
+                    }
+                }
                 ProbeOutcome::GeoBlocked { status } => {
                     return Ok((
                         false,
@@ -121,5 +136,176 @@ impl Watchdog {
                 tracing::error!(channel = notifier.channel_name(), error = %err, "alert delivery failed");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::config::{
+        CoreConfig, NotifyConfig, ProbeConfig, ProbeTarget, ProfileConfig, RoutingConfig,
+    };
+
+    struct MockCore {
+        switched: Arc<Mutex<Vec<String>>>,
+        reloads: Arc<Mutex<u32>>,
+    }
+
+    #[async_trait]
+    impl ProxyCore for MockCore {
+        fn name(&self) -> &'static str {
+            "mock"
+        }
+        async fn is_installed(&self) -> bool {
+            true
+        }
+        async fn install(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn active_profile(&self) -> Result<Option<String>> {
+            Ok(self.switched.lock().unwrap().last().cloned())
+        }
+        async fn switch_profile(&self, outbound_tag: &str) -> Result<()> {
+            self.switched.lock().unwrap().push(outbound_tag.to_string());
+            Ok(())
+        }
+        async fn reload(&self) -> Result<()> {
+            *self.reloads.lock().unwrap() += 1;
+            Ok(())
+        }
+    }
+
+    struct FailingProbe;
+
+    #[async_trait]
+    impl HealthProbe for FailingProbe {
+        async fn check(&self, _target: &ProbeTarget) -> Result<ProbeOutcome> {
+            Ok(ProbeOutcome::GeoBlocked { status: 403 })
+        }
+    }
+
+    struct MockNotifier {
+        alerts: Arc<Mutex<Vec<AlertEvent>>>,
+    }
+
+    #[async_trait]
+    impl Notifier for MockNotifier {
+        fn channel_name(&self) -> &'static str {
+            "mock-bale"
+        }
+        async fn send(&self, event: &AlertEvent) -> Result<()> {
+            self.alerts.lock().unwrap().push(event.clone());
+            Ok(())
+        }
+    }
+
+    fn sample_config() -> AppConfig {
+        AppConfig {
+            core: CoreConfig {
+                kind: "xray".into(),
+                binary_path: "/usr/local/bin/xray".into(),
+                config_path: "/usr/local/etc/xray/config.json".into(),
+                service_name: "xray".into(),
+                local_proxy: "socks5h://127.0.0.1:10808".into(),
+            },
+            routing: RoutingConfig::default(),
+            profiles: vec![
+                ProfileConfig {
+                    name: "p1".into(),
+                    outbound_tag: "tag-1".into(),
+                    priority: 1,
+                },
+                ProfileConfig {
+                    name: "p2".into(),
+                    outbound_tag: "tag-2".into(),
+                    priority: 2,
+                },
+            ],
+            probe: ProbeConfig {
+                interval_secs: 30,
+                timeout_secs: 5,
+                failure_threshold: 1,
+                recovery_threshold: 2,
+                max_latency_ms: None,
+                targets: vec![ProbeTarget {
+                    name: "gemini".into(),
+                    url: "https://generativelanguage.googleapis.com/".into(),
+                    expected_status: vec![200, 404],
+                    blocked_status: vec![403, 429],
+                }],
+            },
+            notify: NotifyConfig {
+                cooldown_secs: 300,
+                bale: None,
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn silent_failover_and_alert_only_when_all_unhealthy_with_cooldown() {
+        let switched = Arc::new(Mutex::new(Vec::new()));
+        let reloads = Arc::new(Mutex::new(0u32));
+        let alerts = Arc::new(Mutex::new(Vec::new()));
+
+        let core = Box::new(MockCore {
+            switched: Arc::clone(&switched),
+            reloads: Arc::clone(&reloads),
+        });
+        let probe = Box::new(FailingProbe);
+        let notifier = Box::new(MockNotifier {
+            alerts: Arc::clone(&alerts),
+        });
+
+        let mut wd = Watchdog::new(sample_config(), core, probe, vec![notifier]);
+
+        // 1st failure: switches silently from p1 to p2 (no alert).
+        wd.run_once().await.unwrap();
+        assert_eq!(*switched.lock().unwrap(), vec!["tag-2".to_string()]);
+        assert_eq!(*reloads.lock().unwrap(), 1);
+        assert!(alerts.lock().unwrap().is_empty());
+
+        // 2nd failure: p2 also fails -> AllUnhealthy -> sends 1 critical alert.
+        wd.run_once().await.unwrap();
+        assert_eq!(alerts.lock().unwrap().len(), 1);
+
+        // 3rd failure within cooldown: suppressed (still 1 alert).
+        wd.run_once().await.unwrap();
+        assert_eq!(alerts.lock().unwrap().len(), 1);
+    }
+
+    struct SlowProbe(Duration);
+
+    #[async_trait]
+    impl HealthProbe for SlowProbe {
+        async fn check(&self, _target: &ProbeTarget) -> Result<ProbeOutcome> {
+            Ok(ProbeOutcome::Healthy {
+                status: 204,
+                latency: self.0,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn triggers_failover_when_latency_exceeds_max_latency_ms() {
+        let switched = Arc::new(Mutex::new(Vec::new()));
+        let reloads = Arc::new(Mutex::new(0u32));
+        let mut cfg = sample_config();
+        cfg.probe.max_latency_ms = Some(1000);
+
+        let core = Box::new(MockCore {
+            switched: Arc::clone(&switched),
+            reloads: Arc::clone(&reloads),
+        });
+        let probe = Box::new(SlowProbe(Duration::from_millis(2500)));
+
+        let mut wd = Watchdog::new(cfg, core, probe, vec![]);
+        wd.run_once().await.unwrap();
+
+        assert_eq!(*switched.lock().unwrap(), vec!["tag-2".to_string()]);
+        assert_eq!(*reloads.lock().unwrap(), 1);
     }
 }

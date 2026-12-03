@@ -60,6 +60,9 @@ pub struct ProbeConfig {
     pub timeout_secs: u64,
     pub failure_threshold: u32,
     pub recovery_threshold: u32,
+    /// Optional latency ceiling in milliseconds; slower responses trigger failover.
+    #[serde(default)]
+    pub max_latency_ms: Option<u64>,
     pub targets: Vec<ProbeTarget>,
 }
 
@@ -107,12 +110,17 @@ impl BaleConfig {
 }
 
 impl AppConfig {
-    /// Load and validate configuration from a YAML file.
-    pub async fn load(path: &Path) -> Result<Self> {
+    /// Load and parse configuration from a YAML file without requiring non-empty profiles.
+    pub async fn load_raw(path: &Path) -> Result<Self> {
         let raw = tokio::fs::read_to_string(path).await.map_err(|err| {
             PilotError::Config(format!("failed to read {}: {err}", path.display()))
         })?;
-        let cfg = Self::parse_yaml(&raw)?;
+        Self::parse_yaml(&raw)
+    }
+
+    /// Load and validate configuration from a YAML file.
+    pub async fn load(path: &Path) -> Result<Self> {
+        let cfg = Self::load_raw(path).await?;
         cfg.validate()?;
         Ok(cfg)
     }
@@ -141,6 +149,9 @@ impl AppConfig {
             return Err(PilotError::Config(
                 "interval_secs and timeout_secs must be >= 1".into(),
             ));
+        }
+        if matches!(self.probe.max_latency_ms, Some(0)) {
+            return Err(PilotError::Config("max_latency_ms must be >= 1".into()));
         }
         Ok(())
     }
@@ -204,5 +215,57 @@ mod tests {
         let mut cfg = AppConfig::parse_yaml(raw).unwrap();
         cfg.profiles.clear();
         assert!(cfg.validate().is_err());
+    }
+
+    #[tokio::test]
+    async fn load_raw_allows_empty_profiles_and_supports_adding_first_profile() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cfg_path = dir.path().join("config.yaml");
+        let raw = include_str!("../../config.example.yaml");
+        let mut cfg = AppConfig::parse_yaml(raw).unwrap();
+        cfg.profiles.clear();
+        cfg.save_atomic(&cfg_path).await.unwrap();
+
+        assert!(AppConfig::load(&cfg_path).await.is_err());
+
+        let mut loaded = AppConfig::load_raw(&cfg_path).await.unwrap();
+        assert!(loaded.profiles.is_empty());
+        loaded
+            .add_profile(ProfileConfig {
+                name: "first-node".into(),
+                outbound_tag: "vless-first-node".into(),
+                priority: 1,
+            })
+            .unwrap();
+        loaded.save_atomic(&cfg_path).await.unwrap();
+
+        let validated = AppConfig::load(&cfg_path).await.unwrap();
+        assert_eq!(validated.profiles.len(), 1);
+        assert_eq!(validated.profiles[0].name, "first-node");
+    }
+
+    #[test]
+    fn add_and_remove_profile_handles_duplicates_and_missing() {
+        let raw = include_str!("../../config.example.yaml");
+        let mut cfg = AppConfig::parse_yaml(raw).unwrap();
+        let dup = cfg.profiles[0].clone();
+        assert!(cfg.add_profile(dup).is_err());
+        assert!(cfg.remove_profile("non-existent").is_err());
+
+        let name = cfg.profiles[0].name.clone();
+        cfg.remove_profile(&name).unwrap();
+        assert!(!cfg.profiles.iter().any(|p| p.name == name));
+    }
+
+    #[test]
+    fn bale_config_debug_redacts_bot_token() {
+        let bale = BaleConfig {
+            enabled: true,
+            bot_token: "123456:SECRET_TOKEN".into(),
+            chat_id: "99999".into(),
+        };
+        let debug_str = format!("{bale:?}");
+        assert!(!debug_str.contains("SECRET_TOKEN"));
+        assert!(debug_str.contains("[REDACTED]"));
     }
 }

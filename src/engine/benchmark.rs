@@ -89,3 +89,107 @@ async fn probe_profile(
     let avg = total / (targets.len().max(1) as u32);
     Ok((Some(avg), None))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
+
+    use super::*;
+
+    struct MockBenchCore {
+        active: Arc<Mutex<String>>,
+    }
+
+    #[async_trait]
+    impl ProxyCore for MockBenchCore {
+        fn name(&self) -> &'static str {
+            "mock"
+        }
+        async fn is_installed(&self) -> bool {
+            true
+        }
+        async fn install(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn active_profile(&self) -> Result<Option<String>> {
+            Ok(Some(self.active.lock().unwrap().clone()))
+        }
+        async fn switch_profile(&self, outbound_tag: &str) -> Result<()> {
+            *self.active.lock().unwrap() = outbound_tag.to_string();
+            Ok(())
+        }
+        async fn reload(&self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    struct LatencyProbe {
+        active: Arc<Mutex<String>>,
+    }
+
+    #[async_trait]
+    impl HealthProbe for LatencyProbe {
+        async fn check(&self, _target: &ProbeTarget) -> Result<ProbeOutcome> {
+            let tag = self.active.lock().unwrap().clone();
+            match tag.as_str() {
+                "slow" => Ok(ProbeOutcome::Healthy {
+                    status: 204,
+                    latency: Duration::from_millis(350),
+                }),
+                "fast" => Ok(ProbeOutcome::Healthy {
+                    status: 204,
+                    latency: Duration::from_millis(80),
+                }),
+                _ => Ok(ProbeOutcome::Unreachable {
+                    reason: "timeout".into(),
+                }),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn benchmarks_sorts_by_latency_and_activates_fastest() {
+        let active = Arc::new(Mutex::new(String::new()));
+        let core = MockBenchCore {
+            active: Arc::clone(&active),
+        };
+        let probe = LatencyProbe {
+            active: Arc::clone(&active),
+        };
+        let profiles = vec![
+            ProfileConfig {
+                name: "slow-node".into(),
+                outbound_tag: "slow".into(),
+                priority: 1,
+            },
+            ProfileConfig {
+                name: "dead-node".into(),
+                outbound_tag: "dead".into(),
+                priority: 2,
+            },
+            ProfileConfig {
+                name: "fast-node".into(),
+                outbound_tag: "fast".into(),
+                priority: 3,
+            },
+        ];
+        let targets = vec![ProbeTarget {
+            name: "youtube".into(),
+            url: "https://www.youtube.com/generate_204".into(),
+            expected_status: vec![204],
+            blocked_status: vec![403, 429],
+        }];
+
+        let results = benchmark_profiles(&core, &probe, &profiles, &targets)
+            .await
+            .unwrap();
+
+        assert_eq!(results[0].profile.name, "fast-node");
+        assert!(results[0].is_healthy());
+        assert_eq!(results[1].profile.name, "slow-node");
+        assert!(!results[2].is_healthy());
+        assert_eq!(*active.lock().unwrap(), "fast");
+    }
+}

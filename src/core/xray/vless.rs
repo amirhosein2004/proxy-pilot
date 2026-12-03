@@ -179,4 +179,22 @@ mod tests {
     fn rejects_non_vless_uri() {
         assert!(parse_vless_uri("https://example.com").is_err());
     }
+
+    #[test]
+    fn rejects_empty_uuid_host_and_zero_port() {
+        assert!(parse_vless_uri("vless://@example.com:443").is_err());
+        assert!(parse_vless_uri("vless://uuid@:443").is_err());
+        assert!(parse_vless_uri("vless://uuid@example.com:0").is_err());
+    }
+
+    #[test]
+    fn parses_ipv6_host_without_brackets() {
+        let parsed =
+            parse_vless_uri("vless://00000000-0000-0000-0000-000000000001@[2001:db8::1]:443#v6")
+                .unwrap();
+        assert_eq!(
+            parsed.outbound_json["settings"]["vnext"][0]["address"],
+            "2001:db8::1"
+        );
+    }
 }
