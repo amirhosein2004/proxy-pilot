@@ -1,12 +1,14 @@
+pub mod benchmark;
 pub mod vless;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::Value;
 use tokio::process::Command;
 
-use crate::core::ProxyCore;
+use crate::core::{BenchmarkSession, ProxyCore};
 use crate::error::{PilotError, Result};
 
 pub struct XrayCore {
@@ -130,6 +132,10 @@ impl ProxyCore for XrayCore {
     async fn reload(&self) -> Result<()> {
         #[cfg(target_os = "linux")]
         {
+            let _ = Command::new("systemctl")
+                .args(["reset-failed", &self.service_name])
+                .status()
+                .await;
             let status = Command::new("systemctl")
                 .args(["reload-or-restart", &self.service_name])
                 .status()
@@ -141,6 +147,7 @@ impl ProxyCore for XrayCore {
                     self.service_name
                 )));
             }
+            tokio::time::sleep(Duration::from_millis(400)).await;
             return Ok(());
         }
 
@@ -159,6 +166,7 @@ impl ProxyCore for XrayCore {
                     self.service_name
                 )));
             }
+            tokio::time::sleep(Duration::from_millis(400)).await;
             return Ok(());
         }
 
@@ -173,6 +181,7 @@ impl ProxyCore for XrayCore {
                 .arg(&self.config_path)
                 .spawn()
                 .map_err(|err| PilotError::Core(format!("failed to start xray.exe: {err}")))?;
+            tokio::time::sleep(Duration::from_millis(400)).await;
             return Ok(());
         }
 
@@ -180,6 +189,18 @@ impl ProxyCore for XrayCore {
         Err(PilotError::Core(
             "unsupported operating system for xray reload".into(),
         ))
+    }
+
+    async fn start_benchmark_session(
+        &self,
+        outbound_tags: &[String],
+    ) -> Result<Option<Box<dyn BenchmarkSession>>> {
+        if outbound_tags.is_empty() || !self.is_installed().await {
+            return Ok(None);
+        }
+        let source_config = self.read_config_json().await?;
+        benchmark::start_xray_benchmark_session(&self.binary_path, &source_config, outbound_tags)
+            .await
     }
 }
 

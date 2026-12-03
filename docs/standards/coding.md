@@ -15,7 +15,7 @@ Rust ships with formatting, linting, and static type checking built in:
 
 - **Functions:** Aim for `<= 40` lines.
 - **Structs / `impl` blocks:** Aim for `<= 200` lines.
-- **Files / Modules:** Aim for `<= 300` lines; split into focused submodules when a file grows beyond one responsibility.
+- **Files / Modules:** Aim for `<= 300` lines of non-test production code (excluding inline `#[cfg(test)] mod tests`); when a module grows beyond one responsibility, split it into focused submodules inside its folder (e.g. `src/core/xray/vless.rs`, `src/core/xray/benchmark.rs`).
 - **No Catch-All Modules:** Never add `utils.rs`, `helpers.rs`, or `common.rs`.
 - **Trait Boundaries:** `src/engine/` must depend **only** on traits (`ProxyCore`, `HealthProbe`, `Notifier`) and `config`/`error`.
 
