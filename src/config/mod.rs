@@ -47,7 +47,7 @@ pub struct CoreConfig {
     pub local_proxy: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProfileConfig {
     pub name: String,
     pub outbound_tag: String,
