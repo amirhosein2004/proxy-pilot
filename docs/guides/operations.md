@@ -3,14 +3,31 @@
 ## 1. Deployment (Linux, macOS, Windows)
 
 ### Linux Server (`systemd`)
-1. Download the static binary (`proxy-pilot-linux-amd64` or `arm64`) to `/usr/local/bin/proxy-pilot` and run `chmod +x /usr/local/bin/proxy-pilot`.
-2. Copy `config.example.yaml` to `/etc/proxy-pilot/config.yaml` (`chmod 600`) and fill in your Bale chat ID and profiles (or set `BALE_BOT_TOKEN`).
+
+#### Option A: One-line installer (recommended)
+```bash
+curl -fsSL https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/scripts/install.sh | sudo bash
+```
+
+#### Option B: Manual install (without script)
+1. Download and verify the static binary (`amd64` or `arm64`):
+   ```bash
+   curl -fsSL -o proxy-pilot-linux-amd64 https://github.com/amirhosein2004/proxy-pilot/releases/latest/download/proxy-pilot-linux-amd64
+   curl -fsSL -o proxy-pilot-linux-amd64.sha256 https://github.com/amirhosein2004/proxy-pilot/releases/latest/download/proxy-pilot-linux-amd64.sha256
+   sha256sum -c proxy-pilot-linux-amd64.sha256
+   sudo install -m 0755 proxy-pilot-linux-amd64 /usr/local/bin/proxy-pilot
+   ```
+2. Copy `config.example.yaml` to `/etc/proxy-pilot/config.yaml` (`chmod 600`) and fill in your Bale chat ID (or set `BALE_BOT_TOKEN`).
 3. Copy `deploy/proxy-pilot.service` to `/etc/systemd/system/proxy-pilot.service`.
 4. Enable and start the daemon:
    ```bash
    sudo systemctl daemon-reload
    sudo systemctl enable --now proxy-pilot
    sudo systemctl status proxy-pilot
+   ```
+5. Import your `vless://` links:
+   ```bash
+   sudo proxy-pilot import
    ```
 
 ### macOS (`brew services`)
