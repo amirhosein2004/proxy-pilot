@@ -4,6 +4,13 @@ All notable changes to `proxy-pilot` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0](https://github.com/amirhosein2004/proxy-pilot/compare/v0.3.0...v0.4.0) (2026-12-03)
+
+
+### Features
+
+* add parallel non-disruptive benchmark and auto-benchmark on import ([bfeb536](https://github.com/amirhosein2004/proxy-pilot/commit/bfeb5364f87d0ccae7f31454f72fcb5e98c33636))
+
 ## [Unreleased]
 
 ### Added
