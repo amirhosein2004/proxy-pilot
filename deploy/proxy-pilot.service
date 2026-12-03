@@ -1,0 +1,15 @@
+[Unit]
+Description=proxy-pilot - Proxy Health Monitor and Failover Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/proxy-pilot run --config /etc/proxy-pilot/config.yaml
+Restart=always
+RestartSec=5
+User=root
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
