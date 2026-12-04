@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.7.1](https://github.com/amirhosein2004/proxy-pilot/compare/v0.7.0...v0.7.1) (2026-12-04)
 
+
+### Bug Fixes
+
+* **notify:** configurable empty_profiles_reminder_secs and release-please secrets (v0.7.1) ([#8](https://github.com/amirhosein2004/proxy-pilot/issues/8)) ([f3c1c48](https://github.com/amirhosein2004/proxy-pilot/commit/f3c1c48cfe4620019b1ac48b7902aec0c957166d))
+
+## [0.7.1](https://github.com/amirhosein2004/proxy-pilot/compare/v0.7.0...v0.7.1) (2026-12-04)
+
 ### Bug Fixes
 
 * make empty-profiles reminder interval configurable via `notify.empty_profiles_reminder_secs` (default `300`s) and avoid systemd restart loops when 0 profiles exist
