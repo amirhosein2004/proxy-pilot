@@ -206,24 +206,7 @@ mod tests {
 
     use crate::cli::{Cli, Commands};
 
-    const SAMPLE_YAML: &str = r#"
-core:
-  kind: xray
-  binary_path: /usr/local/bin/xray
-  config_path: /usr/local/etc/xray/config.json
-  service_name: xray
-  local_proxy: socks5h://127.0.0.1:10808
-probe:
-  targets:
-    - https://example.com
-profiles:
-  - name: de-1
-    outbound_tag: vless-de-1
-    priority: 1
-  - name: nl-1
-    outbound_tag: vless-nl-1
-    priority: 2
-"#;
+    const SAMPLE_YAML: &str = include_str!("../../config.example.yaml");
 
     #[tokio::test]
     async fn remove_all_profiles_clears_config_and_handles_empty() {
