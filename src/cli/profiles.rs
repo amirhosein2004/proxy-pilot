@@ -211,6 +211,7 @@ core:
   kind: xray
   binary_path: /usr/local/bin/xray
   config_path: /usr/local/etc/xray/config.json
+  service_name: xray
   local_proxy: socks5h://127.0.0.1:10808
 probe:
   targets:
