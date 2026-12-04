@@ -1,19 +1,25 @@
 pub mod benchmark;
 pub mod state;
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::config::AppConfig;
 use crate::core::ProxyCore;
+use crate::engine::benchmark::benchmark_profiles_isolated;
 use crate::engine::state::{FailoverAction, FailoverState};
 use crate::error::Result;
 use crate::notify::{AlertEvent, AlertSeverity, Notifier};
 use crate::probe::{HealthProbe, ProbeOutcome};
 
+pub type ProbeFactory = Box<dyn Fn(&str) -> Result<Box<dyn HealthProbe>> + Send + Sync>;
+
 pub struct Watchdog {
     config: AppConfig,
+    config_path: Option<PathBuf>,
     core: Box<dyn ProxyCore>,
     probe: Box<dyn HealthProbe>,
+    probe_factory: Option<ProbeFactory>,
     notifiers: Vec<Box<dyn Notifier>>,
     state: FailoverState,
     last_critical_alert: Option<Instant>,
@@ -29,24 +35,59 @@ impl Watchdog {
         let state = FailoverState::new(config.profiles.clone(), config.probe.failure_threshold);
         Self {
             config,
+            config_path: None,
             core,
             probe,
+            probe_factory: None,
             notifiers,
             state,
             last_critical_alert: None,
         }
     }
 
+    pub fn with_periodic_benchmark(
+        mut self,
+        config_path: Option<PathBuf>,
+        probe_factory: ProbeFactory,
+    ) -> Self {
+        self.config_path = config_path;
+        self.probe_factory = Some(probe_factory);
+        self
+    }
+
     pub async fn run_forever(&mut self) -> Result<()> {
         let mut ticker =
             tokio::time::interval(Duration::from_secs(self.config.probe.interval_secs));
-        tracing::info!(core = self.core.name(), "proxy-pilot watchdog started");
+        let bench_secs = self.config.probe.benchmark_interval_secs;
+        let mut bench_ticker = if bench_secs > 0 && self.probe_factory.is_some() {
+            let mut interval = tokio::time::interval(Duration::from_secs(bench_secs));
+            interval.tick().await;
+            Some(interval)
+        } else {
+            None
+        };
+        tracing::info!(
+            core = self.core.name(),
+            benchmark_interval_secs = bench_secs,
+            "proxy-pilot watchdog started"
+        );
 
         loop {
             tokio::select! {
                 _ = ticker.tick() => {
                     if let Err(err) = self.run_once().await {
                         tracing::error!(error = %err, "watchdog cycle failed");
+                    }
+                }
+                _ = async {
+                    if let Some(interval) = bench_ticker.as_mut() {
+                        interval.tick().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    if let Err(err) = self.run_periodic_benchmark().await {
+                        tracing::error!(error = %err, "periodic background benchmark failed");
                     }
                 }
                 _ = tokio::signal::ctrl_c() => {
@@ -56,6 +97,63 @@ impl Watchdog {
             }
         }
         Ok(())
+    }
+
+    /// Run a non-disruptive parallel benchmark in the background, refresh profile priorities
+    /// and recovery states, persist updated priorities to disk, and recover if active is dead.
+    pub async fn run_periodic_benchmark(&mut self) -> Result<bool> {
+        let Some(factory) = self.probe_factory.as_ref() else {
+            return Ok(false);
+        };
+        let Some(results) = benchmark_profiles_isolated(
+            self.core.as_ref(),
+            |endpoint| factory(endpoint),
+            &self.config.profiles,
+            &self.config.probe.targets,
+        )
+        .await?
+        else {
+            tracing::debug!("skipping periodic benchmark: core has no isolated session support");
+            return Ok(false);
+        };
+
+        let mut reordered = Vec::with_capacity(results.len());
+        let mut ranked_state = Vec::with_capacity(results.len());
+        for (idx, res) in results.iter().enumerate() {
+            let mut profile = res.profile.clone();
+            profile.priority = (idx + 1) as u32;
+            ranked_state.push((profile.clone(), res.is_healthy()));
+            reordered.push(profile);
+        }
+
+        let healthy_count = results.iter().filter(|r| r.is_healthy()).count();
+        let top_name = reordered.first().map(|p| p.name.as_str()).unwrap_or("none");
+        tracing::info!(
+            healthy = healthy_count,
+            total = reordered.len(),
+            fastest = top_name,
+            "periodic background benchmark updated profile priorities"
+        );
+
+        let recovered = self.state.apply_benchmark_order(ranked_state);
+        self.config.profiles = reordered;
+
+        if let Some(path) = self.config_path.as_deref()
+            && let Err(err) = self.config.save_atomic(path).await
+        {
+            tracing::warn!(error = %err, "failed to persist updated profile priorities");
+        }
+
+        if let Some(target) = recovered {
+            tracing::info!(
+                profile = %target.name,
+                "active profile was unhealthy; auto-recovering to fastest healthy profile"
+            );
+            self.core.switch_profile(&target.outbound_tag).await?;
+            self.core.reload().await?;
+        }
+
+        Ok(true)
     }
 
     pub async fn run_once(&mut self) -> Result<()> {
@@ -231,6 +329,7 @@ mod tests {
                 failure_threshold: 1,
                 recovery_threshold: 2,
                 max_latency_ms: None,
+                benchmark_interval_secs: 900,
                 targets: vec![ProbeTarget {
                     name: "gemini".into(),
                     url: "https://generativelanguage.googleapis.com/".into(),

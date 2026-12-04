@@ -38,6 +38,56 @@ impl FailoverState {
         self.profiles.get(self.active_index)
     }
 
+    /// Reorder profiles and refresh health states from a non-disruptive background benchmark.
+    ///
+    /// Keeps the currently active profile if it is still healthy (zero disruption). If the
+    /// active profile is unhealthy and a healthy candidate exists, switches `active_index` to
+    /// the fastest healthy profile and returns it so the caller can activate it.
+    pub fn apply_benchmark_order(
+        &mut self,
+        ranked: Vec<(ProfileConfig, bool)>,
+    ) -> Option<ProfileConfig> {
+        if ranked.is_empty() {
+            return None;
+        }
+        let current_tag = self
+            .profiles
+            .get(self.active_index)
+            .map(|p| p.outbound_tag.clone());
+
+        self.profiles = ranked.iter().map(|(p, _)| p.clone()).collect();
+        self.health = ranked
+            .iter()
+            .map(|(_, healthy)| {
+                if *healthy {
+                    ProfileHealth::Healthy
+                } else {
+                    ProfileHealth::Unhealthy
+                }
+            })
+            .collect();
+
+        if let Some(tag) = current_tag
+            && let Some(idx) = self.profiles.iter().position(|p| p.outbound_tag == tag)
+            && matches!(self.health[idx], ProfileHealth::Healthy)
+        {
+            self.active_index = idx;
+            return None;
+        }
+
+        if let Some(idx) = self
+            .health
+            .iter()
+            .position(|state| matches!(state, ProfileHealth::Healthy))
+        {
+            self.active_index = idx;
+            return Some(self.profiles[idx].clone());
+        }
+
+        self.active_index = 0;
+        None
+    }
+
     pub fn record_probe(&mut self, healthy: bool) -> FailoverAction {
         if self.profiles.is_empty() {
             return FailoverAction::Stay;
@@ -149,5 +199,55 @@ mod tests {
                 failed: "finland".into()
             }
         );
+    }
+
+    #[test]
+    fn apply_benchmark_order_preserves_healthy_active_and_recovers_when_active_unhealthy() {
+        let mut state = FailoverState::new(sample_profiles(), 1);
+        assert_eq!(state.active_profile().unwrap().outbound_tag, "de-1");
+
+        // Reorder so fi-2 is faster, while active de-1 is still healthy -> no forced switch.
+        let switched = state.apply_benchmark_order(vec![
+            (
+                ProfileConfig {
+                    name: "finland".into(),
+                    outbound_tag: "fi-2".into(),
+                    priority: 1,
+                },
+                true,
+            ),
+            (
+                ProfileConfig {
+                    name: "germany".into(),
+                    outbound_tag: "de-1".into(),
+                    priority: 2,
+                },
+                true,
+            ),
+        ]);
+        assert!(switched.is_none());
+        assert_eq!(state.active_profile().unwrap().outbound_tag, "de-1");
+
+        // Now active de-1 is unhealthy in benchmark -> auto-recovers to fastest healthy fi-2.
+        let recovered = state.apply_benchmark_order(vec![
+            (
+                ProfileConfig {
+                    name: "finland".into(),
+                    outbound_tag: "fi-2".into(),
+                    priority: 1,
+                },
+                true,
+            ),
+            (
+                ProfileConfig {
+                    name: "germany".into(),
+                    outbound_tag: "de-1".into(),
+                    priority: 2,
+                },
+                false,
+            ),
+        ]);
+        assert_eq!(recovered.unwrap().outbound_tag, "fi-2");
+        assert_eq!(state.active_profile().unwrap().outbound_tag, "fi-2");
     }
 }

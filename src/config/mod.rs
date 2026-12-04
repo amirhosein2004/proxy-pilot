@@ -63,7 +63,14 @@ pub struct ProbeConfig {
     /// Optional latency ceiling in milliseconds; slower responses trigger failover.
     #[serde(default)]
     pub max_latency_ms: Option<u64>,
+    /// Periodic background re-benchmark interval in seconds (0 disables it).
+    #[serde(default = "default_benchmark_interval_secs")]
+    pub benchmark_interval_secs: u64,
     pub targets: Vec<ProbeTarget>,
+}
+
+fn default_benchmark_interval_secs() -> u64 {
+    900
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

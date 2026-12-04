@@ -56,6 +56,31 @@ where
     Ok(results)
 }
 
+/// Probe all profiles concurrently in an isolated session without touching the live proxy.
+///
+/// Returns `Ok(None)` when the proxy core does not support non-disruptive isolated sessions,
+/// so background daemon tasks never interrupt active traffic.
+pub async fn benchmark_profiles_isolated<F>(
+    core: &dyn ProxyCore,
+    make_probe: F,
+    profiles: &[ProfileConfig],
+    targets: &[ProbeTarget],
+) -> Result<Option<Vec<BenchmarkResult>>>
+where
+    F: Fn(&str) -> Result<Box<dyn HealthProbe>> + Send + Sync,
+{
+    let tags: Vec<String> = profiles.iter().map(|p| p.outbound_tag.clone()).collect();
+    let Some(session) = core.start_benchmark_session(&tags).await? else {
+        return Ok(None);
+    };
+
+    let mut results =
+        run_parallel_probes(session.endpoints(), &make_probe, profiles, targets).await;
+    let _ = session.shutdown().await;
+    results.sort_by_key(|r| r.latency.unwrap_or(Duration::MAX));
+    Ok(Some(results))
+}
+
 async fn run_parallel_probes<F>(
     endpoints: &std::collections::HashMap<String, String>,
     make_probe: &F,

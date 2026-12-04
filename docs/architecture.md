@@ -57,6 +57,14 @@ Each configured proxy profile tracks:
 
 If **all** profiles become `Unhealthy`, the engine emits a `Critical` alert (respecting `cooldown_secs`) and continues periodic probing until any profile recovers.
 
+### Non-Disruptive Periodic Background Benchmarking
+
+Every `probe.benchmark_interval_secs` (default `900`s / 15 minutes; `0` disables), `Watchdog` runs an isolated background benchmark across all configured profiles:
+- Spawns a separate temporary proxy core session bound to ephemeral loopback ports, probing all profiles in parallel without touching or reloading the live proxy service.
+- If the configured core does not support isolated sessions (e.g., `start_benchmark_session()` returns `Ok(None)`), the background benchmark is safely skipped so active traffic is never interrupted.
+- Re-ranks profiles by lowest average latency, updates `priority` in memory and atomically in `config.yaml`, and restores previously `Unhealthy` profiles that are now healthy back to standby.
+- Keeps the currently active profile running with zero disruption if it is still healthy; only switches and reloads the live core if the active profile was unhealthy and a healthy candidate is found.
+
 ## Linux FHS Deployment Layout
 
 | Purpose | Path |

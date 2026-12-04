@@ -143,14 +143,16 @@ fn build_notifiers(cfg: &AppConfig) -> Result<Vec<Box<dyn Notifier>>> {
 
 async fn run_daemon(config_path: &Path) -> Result<()> {
     let cfg = AppConfig::load(config_path).await?;
+    let timeout = Duration::from_secs(cfg.probe.timeout_secs);
     let core = build_core(&cfg)?;
-    let probe: Box<dyn HealthProbe> = Box::new(HttpHealthProbe::new(
-        &cfg.core.local_proxy,
-        Duration::from_secs(cfg.probe.timeout_secs),
-    )?);
+    let probe: Box<dyn HealthProbe> =
+        Box::new(HttpHealthProbe::new(&cfg.core.local_proxy, timeout)?);
     let notifiers = build_notifiers(&cfg)?;
 
-    let mut watchdog = Watchdog::new(cfg, core, probe, notifiers);
+    let mut watchdog = Watchdog::new(cfg, core, probe, notifiers).with_periodic_benchmark(
+        Some(config_path.to_path_buf()),
+        Box::new(move |endpoint| Ok(Box::new(HttpHealthProbe::new(endpoint, timeout)?))),
+    );
     watchdog.run_forever().await
 }
 

@@ -24,12 +24,19 @@ Controls how traffic sent to the fixed local proxy is routed without enabling TU
 Ordered list of proxy outbound profiles (`name`, `outbound_tag`, `priority`). Lower `priority` number = higher preference during failover.
 
 ### `probe`
-Controls health checks, anti-flapping, and auto-recovery:
-- `interval_secs`: Seconds between periodic health checks (default `30`).
-- `timeout_secs`: Per-target HTTP timeout in seconds (default `8`).
+Controls health checks, anti-flapping, periodic re-benchmarking, and auto-recovery:
+- `interval_secs`: Seconds between active-profile health checks (recommended `15`–`30` in production; `5` for fast detection). Only the single active profile is probed, so resource usage is constant regardless of profile count.
+- `timeout_secs`: Per-target HTTP timeout in seconds (recommended `8`).
 - `failure_threshold`: Consecutive failures before switching away from the active profile (default `3`).
 - `recovery_threshold`: Consecutive successes before marking an unhealthy profile healthy again (default `2`).
+- `max_latency_ms`: Optional latency ceiling in milliseconds; responses slower than this count as a failure.
+- `benchmark_interval_secs`: Interval in seconds for non-disruptive parallel background re-benchmarking of all profiles (default `900` = 15 minutes; set `0` to disable).
 - `targets`: List of `{ name, url, expected_status, blocked_status }` checked through `local_proxy` to distinguish tunnel outages from IP geo-blocks (`403` / `429`).
+
+#### Tuning & Client Retry Guidance
+- **Failover detection window:** A real outage takes roughly `interval_secs × failure_threshold` seconds to confirm, plus `< 1s` (~400ms) for `xray` to reload onto the next profile.
+- **Avoiding false-positive reloads:** Overly aggressive values (such as `interval_secs: 5`, `timeout_secs: 4`) can trigger unnecessary switches during brief network jitter. Using `interval_secs: 15`, `timeout_secs: 8`, `failure_threshold: 3`, and `max_latency_ms: 4000` is a balanced production baseline.
+- **Zero-loss client retries:** Applications that send periodic requests through the local proxy (e.g., a bot posting to Telegram every minute) should use a retry window longer than the failover detection window (for example, exponential backoff `3s -> 6s -> 12s -> 20s`) or queue failed messages for the next cycle so a request that lands right when a profile dies still succeeds after failover completes.
 
 ### `notify`
 Controls VPN-independent alerts:
