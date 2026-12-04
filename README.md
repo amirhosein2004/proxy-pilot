@@ -1,5 +1,10 @@
 # proxy-pilot
 
+[![Crates.io](https://img.shields.io/crates/v/proxy-pilot.svg)](https://crates.io/crates/proxy-pilot)
+[![Release](https://img.shields.io/github/v/release/amirhosein2004/proxy-pilot)](https://github.com/amirhosein2004/proxy-pilot/releases)
+[![CI](https://github.com/amirhosein2004/proxy-pilot/actions/workflows/ci.yml/badge.svg)](https://github.com/amirhosein2004/proxy-pilot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Core-agnostic proxy health monitor, automatic failover daemon, and multi-channel alerting tool written in Rust for Linux servers — battle-tested on Iran server deployments and designed to work on any restricted or geo-blocked network worldwide.
 
 ## Features
@@ -14,16 +19,36 @@ Core-agnostic proxy health monitor, automatic failover daemon, and multi-channel
 - **Core-Agnostic Architecture:** Starts with **Xray** (including automatic installation and profile management), designed to support **sing-box** and other cores without changing the engine.
 - **Single Static Binary:** Distributed via GitHub Releases (`musl` static Linux binaries) with zero runtime dependencies on the target server.
 
-## Quick Install (Linux)
+## Quick Install
 
-### One-line installer (recommended)
+### Linux (recommended for servers)
 Downloads the static binary, verifies `SHA-256`, installs Xray if needed, sets up `/etc/proxy-pilot/config.yaml`, and enables `systemd`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/scripts/install.sh | sudo bash
 ```
 
-### Manual install (without script)
+### macOS (Intel & Apple Silicon)
+```bash
+curl -fsSL https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/scripts/install-macos.sh | bash
+```
+
+### Windows (PowerShell)
+```powershell
+irm https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/scripts/install.ps1 | iex
+```
+
+### Cargo (crates.io)
+If you have Rust/Cargo installed:
+```bash
+cargo install proxy-pilot --locked
+```
+
+> **Note:** `cargo install` only installs the `proxy-pilot` binary into `~/.cargo/bin` (it does not create `config.yaml`, install Xray, or set up `systemd`). After installing with Cargo:
+> - Download [`config.example.yaml`](config.example.yaml) as `config.yaml`, then run `proxy-pilot import --config config.yaml` and `proxy-pilot run --config config.yaml`.
+> - Or, on a Linux server where you want automatic Xray + `systemd` setup, run the Linux installer script (`scripts/install.sh`) instead.
+
+### Manual install (Linux, without script)
 ```bash
 # 1. Download binary + checksum (replace amd64 with arm64 on ARM servers)
 curl -fsSL -o proxy-pilot-linux-amd64 https://github.com/amirhosein2004/proxy-pilot/releases/latest/download/proxy-pilot-linux-amd64
@@ -41,6 +66,22 @@ sudo systemctl enable --now proxy-pilot
 
 # 3. Import your vless:// links
 sudo proxy-pilot import
+```
+
+## Quick Usage
+
+```bash
+# Import vless:// profiles interactively
+proxy-pilot import
+
+# Benchmark all profiles in parallel and reorder by latency
+proxy-pilot probe
+
+# Check active core and profile status
+proxy-pilot status
+
+# Run the watchdog daemon in the foreground
+proxy-pilot run
 ```
 
 ## Documentation
