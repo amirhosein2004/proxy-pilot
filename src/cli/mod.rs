@@ -10,8 +10,8 @@ use crate::core::ProxyCore;
 use crate::core::xray::XrayCore;
 use crate::engine::Watchdog;
 use crate::error::{PilotError, Result};
-use crate::notify::Notifier;
 use crate::notify::bale::BaleNotifier;
+use crate::notify::{AlertEvent, AlertSeverity, Notifier};
 use crate::probe::HealthProbe;
 use crate::probe::http::HttpHealthProbe;
 
@@ -141,7 +141,7 @@ pub(super) fn build_core(cfg: &AppConfig) -> Result<Box<dyn ProxyCore>> {
     }
 }
 
-fn build_notifiers(cfg: &AppConfig) -> Result<Vec<Box<dyn Notifier>>> {
+pub(super) fn build_notifiers(cfg: &AppConfig) -> Result<Vec<Box<dyn Notifier>>> {
     let mut list: Vec<Box<dyn Notifier>> = Vec::new();
     if let Some(bale) = &cfg.notify.bale
         && bale.enabled
@@ -154,13 +154,38 @@ fn build_notifiers(cfg: &AppConfig) -> Result<Vec<Box<dyn Notifier>>> {
     Ok(list)
 }
 
+pub(super) async fn notify_all(notifiers: &[Box<dyn Notifier>], event: &AlertEvent) {
+    for notifier in notifiers {
+        if let Err(err) = notifier.send(event).await {
+            tracing::warn!(
+                channel = notifier.channel_name(),
+                error = %err,
+                "failed to send alert notification"
+            );
+        }
+    }
+}
+
 async fn run_daemon(config_path: &Path) -> Result<()> {
-    let cfg = AppConfig::load(config_path).await?;
+    let raw = AppConfig::load_raw(config_path).await?;
+    let notifiers = build_notifiers(&raw)?;
+    if raw.profiles.is_empty() {
+        notify_all(
+            &notifiers,
+            &AlertEvent {
+                severity: AlertSeverity::Critical,
+                title: "No proxy profiles configured".into(),
+                message: "0 proxy profiles found in config.yaml. Please import new profiles (`proxy-pilot import`).".into(),
+            },
+        )
+        .await;
+    }
+    raw.validate()?;
+    let cfg = raw;
     let timeout = Duration::from_secs(cfg.probe.timeout_secs);
     let core = build_core(&cfg)?;
     let probe: Box<dyn HealthProbe> =
         Box::new(HttpHealthProbe::new(&cfg.core.local_proxy, timeout)?);
-    let notifiers = build_notifiers(&cfg)?;
 
     let mut watchdog = Watchdog::new(cfg, core, probe, notifiers)
         .with_direct_probe(Box::new(HttpHealthProbe::direct(timeout)?))

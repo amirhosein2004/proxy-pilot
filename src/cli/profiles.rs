@@ -1,11 +1,12 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::cli::build_core;
+use crate::cli::{build_core, build_notifiers, notify_all};
 use crate::config::{AppConfig, ProfileConfig};
 use crate::core::xray::XrayCore;
 use crate::engine::benchmark::benchmark_profiles;
 use crate::error::{PilotError, Result};
+use crate::notify::{AlertEvent, AlertSeverity, Notifier};
 use crate::probe::http::HttpHealthProbe;
 
 pub async fn add_profile(
@@ -120,15 +121,44 @@ pub async fn remove_profile(config_path: &Path, name: &str) -> Result<()> {
 }
 
 pub async fn remove_all_profiles(config_path: &Path) -> Result<()> {
+    let cfg = AppConfig::load_raw(config_path).await?;
+    let notifiers = build_notifiers(&cfg).unwrap_or_default();
+    remove_all_profiles_with_notifiers(config_path, &notifiers).await
+}
+
+async fn remove_all_profiles_with_notifiers(
+    config_path: &Path,
+    notifiers: &[Box<dyn Notifier>],
+) -> Result<()> {
     let mut cfg = AppConfig::load_raw(config_path).await?;
     let count = cfg.profiles.len();
     if count == 0 {
         println!("No profiles to remove.");
+        notify_all(
+            notifiers,
+            &AlertEvent {
+                severity: AlertSeverity::Warning,
+                title: "No proxy profiles configured".into(),
+                message: "0 proxy profiles found in config.yaml. Please import new profiles (`proxy-pilot import`).".into(),
+            },
+        )
+        .await;
         return Ok(());
     }
     cfg.profiles.clear();
     cfg.save_atomic(config_path).await?;
     println!("Removed all {count} profile(s).");
+    notify_all(
+        notifiers,
+        &AlertEvent {
+            severity: AlertSeverity::Warning,
+            title: "All proxy profiles removed".into(),
+            message: format!(
+                "All {count} proxy profile(s) were removed from config.yaml. Please import new profiles (`proxy-pilot import`)."
+            ),
+        },
+    )
+    .await;
     Ok(())
 }
 
@@ -200,25 +230,58 @@ pub async fn run_benchmark(config_path: &Path, prune_dead: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
     use clap::Parser;
     use tempfile::NamedTempFile;
 
+    use super::*;
     use crate::cli::{Cli, Commands};
 
     const SAMPLE_YAML: &str = include_str!("../../config.example.yaml");
 
+    struct MockNotifier {
+        events: Arc<Mutex<Vec<AlertEvent>>>,
+    }
+
+    #[async_trait]
+    impl Notifier for MockNotifier {
+        fn channel_name(&self) -> &'static str {
+            "mock"
+        }
+
+        async fn send(&self, event: &AlertEvent) -> Result<()> {
+            self.events.lock().unwrap().push(event.clone());
+            Ok(())
+        }
+    }
+
     #[tokio::test]
-    async fn remove_all_profiles_clears_config_and_handles_empty() {
+    async fn remove_all_profiles_clears_config_and_notifies_both_cases() {
         let tmp = NamedTempFile::new().unwrap();
         tokio::fs::write(tmp.path(), SAMPLE_YAML).await.unwrap();
 
-        remove_all_profiles(tmp.path()).await.unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let notifiers: Vec<Box<dyn Notifier>> = vec![Box::new(MockNotifier {
+            events: Arc::clone(&events),
+        })];
+
+        remove_all_profiles_with_notifiers(tmp.path(), &notifiers)
+            .await
+            .unwrap();
         let after = AppConfig::load_raw(tmp.path()).await.unwrap();
         assert!(after.profiles.is_empty());
 
-        // Calling again on an already-empty list succeeds cleanly.
-        remove_all_profiles(tmp.path()).await.unwrap();
+        // Calling again on an already-empty list notifies that 0 profiles exist.
+        remove_all_profiles_with_notifiers(tmp.path(), &notifiers)
+            .await
+            .unwrap();
+
+        let sent = events.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].title, "All proxy profiles removed");
+        assert_eq!(sent[1].title, "No proxy profiles configured");
     }
 
     #[test]
