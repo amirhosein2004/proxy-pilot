@@ -66,11 +66,22 @@ pub struct ProbeConfig {
     /// Periodic background re-benchmark interval in seconds (0 disables it).
     #[serde(default = "default_benchmark_interval_secs")]
     pub benchmark_interval_secs: u64,
+    /// Remove profiles that stay continuously unhealthy for this many hours (0 disables it).
+    #[serde(default = "default_auto_prune_after_hours")]
+    pub auto_prune_after_hours: u64,
+    /// Optional direct (non-proxied) URL used to verify the host server's own internet
+    /// connectivity before auto-pruning dead profiles (e.g., a local/domestic site).
+    #[serde(default)]
+    pub direct_check_url: Option<String>,
     pub targets: Vec<ProbeTarget>,
 }
 
 fn default_benchmark_interval_secs() -> u64 {
     900
+}
+
+fn default_auto_prune_after_hours() -> u64 {
+    24
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

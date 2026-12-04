@@ -6,9 +6,9 @@
 
 1. **Core-Agnostic Engine:** The monitoring and failover engine (`src/engine/`) depends only on traits (`ProxyCore`, `HealthProbe`, `Notifier`). It never imports concrete implementations like `XrayCore` or `BaleNotifier`.
 2. **Zero-Friction Server Deployment:** Distributed as static Linux `musl` binaries via GitHub Releases, managed by `systemd`. Target servers require no Rust toolchain or runtime dependencies.
-3. **Resilience on Iran Servers:**
-   - Alerting must work without a VPN (Bale Bot API first, with planned Heartbeat/Dead Man's Switch, SMS, and Email).
-   - Binary/core downloads should support fallback mirrors when GitHub release assets are slow or degraded.
+3. **Resilience on Restricted Networks (Iran & Worldwide):**
+   - Battle-tested on Iran servers (domestic `direct_check_url` such as `aparat.com`, VPN-independent Bale Bot API alerts, and whitelist routing), while remaining **region-agnostic**: servers in any censored or geo-restricted country can configure their own `direct_check_url`, `targets`, `routing` rules, and notification channels.
+   - Binary/core downloads support fallback mirrors when GitHub release assets are slow or degraded.
 
 ## Repository Layout
 
@@ -64,6 +64,7 @@ Every `probe.benchmark_interval_secs` (default `900`s / 15 minutes; `0` disables
 - If the configured core does not support isolated sessions (e.g., `start_benchmark_session()` returns `Ok(None)`), the background benchmark is safely skipped so active traffic is never interrupted.
 - Re-ranks profiles by lowest average latency, updates `priority` in memory and atomically in `config.yaml`, and restores previously `Unhealthy` profiles that are now healthy back to standby.
 - Keeps the currently active profile running with zero disruption if it is still healthy; only switches and reloads the live core if the active profile was unhealthy and a healthy candidate is found.
+- Tracks continuous downtime in RAM (`unhealthy_since`); when `probe.auto_prune_after_hours` (default `24`, `0` disables) is exceeded, verifies at least one healthy profile exists and that `probe.direct_check_url` (non-proxied host internet check) succeeds before pruning dead profiles and sending an `Info` alert.
 
 ## Linux FHS Deployment Layout
 

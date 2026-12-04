@@ -58,6 +58,10 @@ probe:
   recovery_threshold: 2      # Consecutive successes before marking recovered
   max_latency_ms: 2500       # Switch profile if response is slower than 2500ms
   benchmark_interval_secs: 900 # Re-rank all profiles in background every 15m (0 = off)
+  auto_prune_after_hours: 24   # Remove profiles dead for 24h straight (0 = off)
+  # Optional direct (no-proxy) URL to verify host internet before auto-pruning
+  # (e.g. "https://www.aparat.com" on Iran servers, or any local reachable URL)
+  direct_check_url: "https://www.aparat.com"
 
   targets:
     - name: "gemini"

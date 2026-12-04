@@ -1,10 +1,11 @@
 pub mod benchmark;
 pub mod state;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, ProbeTarget, ProfileConfig};
 use crate::core::ProxyCore;
 use crate::engine::benchmark::benchmark_profiles_isolated;
 use crate::engine::state::{FailoverAction, FailoverState};
@@ -19,10 +20,12 @@ pub struct Watchdog {
     config_path: Option<PathBuf>,
     core: Box<dyn ProxyCore>,
     probe: Box<dyn HealthProbe>,
+    direct_probe: Option<Box<dyn HealthProbe>>,
     probe_factory: Option<ProbeFactory>,
     notifiers: Vec<Box<dyn Notifier>>,
     state: FailoverState,
     last_critical_alert: Option<Instant>,
+    unhealthy_since: HashMap<String, Instant>,
 }
 
 impl Watchdog {
@@ -38,10 +41,12 @@ impl Watchdog {
             config_path: None,
             core,
             probe,
+            direct_probe: None,
             probe_factory: None,
             notifiers,
             state,
             last_critical_alert: None,
+            unhealthy_since: HashMap::new(),
         }
     }
 
@@ -52,6 +57,11 @@ impl Watchdog {
     ) -> Self {
         self.config_path = config_path;
         self.probe_factory = Some(probe_factory);
+        self
+    }
+
+    pub fn with_direct_probe(mut self, direct_probe: Box<dyn HealthProbe>) -> Self {
+        self.direct_probe = Some(direct_probe);
         self
     }
 
@@ -119,18 +129,34 @@ impl Watchdog {
 
         let mut reordered = Vec::with_capacity(results.len());
         let mut ranked_state = Vec::with_capacity(results.len());
-        for (idx, res) in results.iter().enumerate() {
-            let mut profile = res.profile.clone();
-            profile.priority = (idx + 1) as u32;
-            ranked_state.push((profile.clone(), res.is_healthy()));
-            reordered.push(profile);
+        let now = Instant::now();
+        for res in &results {
+            if res.is_healthy() {
+                self.unhealthy_since.remove(&res.profile.outbound_tag);
+            } else {
+                self.unhealthy_since
+                    .entry(res.profile.outbound_tag.clone())
+                    .or_insert(now);
+            }
+            ranked_state.push((res.profile.clone(), res.is_healthy()));
+            reordered.push(res.profile.clone());
         }
 
         let healthy_count = results.iter().filter(|r| r.is_healthy()).count();
+        let pruned_names = self
+            .prune_stale_profiles(&mut reordered, &mut ranked_state, healthy_count, now)
+            .await;
+
+        for (idx, profile) in reordered.iter_mut().enumerate() {
+            profile.priority = (idx + 1) as u32;
+            ranked_state[idx].0.priority = profile.priority;
+        }
+
         let top_name = reordered.first().map(|p| p.name.as_str()).unwrap_or("none");
         tracing::info!(
             healthy = healthy_count,
             total = reordered.len(),
+            pruned = pruned_names.len(),
             fastest = top_name,
             "periodic background benchmark updated profile priorities"
         );
@@ -144,6 +170,19 @@ impl Watchdog {
             tracing::warn!(error = %err, "failed to persist updated profile priorities");
         }
 
+        if !pruned_names.is_empty() {
+            self.notify_all(&AlertEvent {
+                severity: AlertSeverity::Info,
+                title: "حذف خودکار کانفیگ‌های خراب".into(),
+                message: format!(
+                    "کانفیگ‌های زیر پس از {} ساعت خرابی مداوم حذف شدند:\n- {}",
+                    self.config.probe.auto_prune_after_hours,
+                    pruned_names.join("\n- ")
+                ),
+            })
+            .await;
+        }
+
         if let Some(target) = recovered {
             tracing::info!(
                 profile = %target.name,
@@ -154,6 +193,75 @@ impl Watchdog {
         }
 
         Ok(true)
+    }
+
+    async fn prune_stale_profiles(
+        &mut self,
+        reordered: &mut Vec<ProfileConfig>,
+        ranked_state: &mut Vec<(ProfileConfig, bool)>,
+        healthy_count: usize,
+        now: Instant,
+    ) -> Vec<String> {
+        let hours = self.config.probe.auto_prune_after_hours;
+        if hours == 0 || healthy_count == 0 {
+            return Vec::new();
+        }
+        let max_age = Duration::from_secs(hours.saturating_mul(3600));
+        let has_stale = reordered.iter().any(|p| {
+            self.unhealthy_since
+                .get(&p.outbound_tag)
+                .is_some_and(|since| now.saturating_duration_since(*since) >= max_age)
+        });
+        if !has_stale || !self.is_host_internet_up().await {
+            return Vec::new();
+        }
+
+        let mut pruned = Vec::new();
+        let mut idx = 0;
+        while idx < reordered.len() {
+            let tag = &reordered[idx].outbound_tag;
+            let is_stale = self
+                .unhealthy_since
+                .get(tag)
+                .is_some_and(|since| now.saturating_duration_since(*since) >= max_age);
+            if is_stale {
+                let removed = reordered.remove(idx);
+                ranked_state.remove(idx);
+                self.unhealthy_since.remove(&removed.outbound_tag);
+                pruned.push(removed.name);
+            } else {
+                idx += 1;
+            }
+        }
+        pruned
+    }
+
+    async fn is_host_internet_up(&self) -> bool {
+        let Some(url) = self
+            .config
+            .probe
+            .direct_check_url
+            .as_deref()
+            .filter(|u| !u.trim().is_empty())
+        else {
+            return true;
+        };
+        let Some(direct) = self.direct_probe.as_ref() else {
+            return true;
+        };
+        let target = ProbeTarget {
+            name: "direct-check".into(),
+            url: url.to_string(),
+            expected_status: vec![200, 204, 301, 302],
+            blocked_status: vec![],
+        };
+        match direct.check(&target).await {
+            Ok(ProbeOutcome::Healthy { .. }) => true,
+            _ => {
+                tracing::warn!(%url, "direct host internet check failed; skipping auto-prune");
+                false
+            }
+        }
     }
 
     pub async fn run_once(&mut self) -> Result<()> {
@@ -330,6 +438,8 @@ mod tests {
                 recovery_threshold: 2,
                 max_latency_ms: None,
                 benchmark_interval_secs: 900,
+                auto_prune_after_hours: 24,
+                direct_check_url: None,
                 targets: vec![ProbeTarget {
                     name: "gemini".into(),
                     url: "https://generativelanguage.googleapis.com/".into(),

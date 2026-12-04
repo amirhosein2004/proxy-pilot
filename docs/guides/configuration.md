@@ -31,6 +31,8 @@ Controls health checks, anti-flapping, periodic re-benchmarking, and auto-recove
 - `recovery_threshold`: Consecutive successes before marking an unhealthy profile healthy again (default `2`).
 - `max_latency_ms`: Optional latency ceiling in milliseconds; responses slower than this count as a failure.
 - `benchmark_interval_secs`: Interval in seconds for non-disruptive parallel background re-benchmarking of all profiles (default `900` = 15 minutes; set `0` to disable).
+- `auto_prune_after_hours`: Automatically remove profiles that remain continuously unhealthy across background benchmarks for this many hours (default `24`; set `0` to disable). Safety guards ensure pruning never runs when 0 healthy profiles remain or when the host server's own direct internet check fails.
+- `direct_check_url`: Optional direct (non-proxied) URL used to verify the host server's own internet connectivity before auto-pruning dead profiles. On Iran servers, a domestic site such as `"https://www.aparat.com"` works well; on servers in other restricted or censored regions, set any locally reachable URL (or omit to skip the direct check).
 - `targets`: List of `{ name, url, expected_status, blocked_status }` checked through `local_proxy` to distinguish tunnel outages from IP geo-blocks (`403` / `429`).
 
 #### Tuning & Client Retry Guidance

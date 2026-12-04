@@ -149,10 +149,12 @@ async fn run_daemon(config_path: &Path) -> Result<()> {
         Box::new(HttpHealthProbe::new(&cfg.core.local_proxy, timeout)?);
     let notifiers = build_notifiers(&cfg)?;
 
-    let mut watchdog = Watchdog::new(cfg, core, probe, notifiers).with_periodic_benchmark(
-        Some(config_path.to_path_buf()),
-        Box::new(move |endpoint| Ok(Box::new(HttpHealthProbe::new(endpoint, timeout)?))),
-    );
+    let mut watchdog = Watchdog::new(cfg, core, probe, notifiers)
+        .with_direct_probe(Box::new(HttpHealthProbe::direct(timeout)?))
+        .with_periodic_benchmark(
+            Some(config_path.to_path_buf()),
+            Box::new(move |endpoint| Ok(Box::new(HttpHealthProbe::new(endpoint, timeout)?))),
+        );
     watchdog.run_forever().await
 }
 

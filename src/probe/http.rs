@@ -25,6 +25,20 @@ impl HttpHealthProbe {
             .map_err(|err| PilotError::Probe(format!("failed to build probe client: {err}")))?;
         Ok(Self { client })
     }
+
+    /// Build a direct (non-proxied) HTTP probe to verify the host server's own connectivity.
+    pub fn direct(timeout: Duration) -> Result<Self> {
+        let client = Client::builder()
+            .no_proxy()
+            .connect_timeout(timeout)
+            .timeout(timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|err| {
+                PilotError::Probe(format!("failed to build direct probe client: {err}"))
+            })?;
+        Ok(Self { client })
+    }
 }
 
 pub fn classify_status(status: u16, target: &ProbeTarget, latency: Duration) -> ProbeOutcome {
