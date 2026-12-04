@@ -4,6 +4,13 @@ All notable changes to `proxy-pilot` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0](https://github.com/amirhosein2004/proxy-pilot/compare/v0.6.2...v0.7.0) (2026-12-04)
+
+
+### Features
+
+* **notify:** send alert when all profiles are removed or 0 profiles exist ([#7](https://github.com/amirhosein2004/proxy-pilot/issues/7)) ([d3a629e](https://github.com/amirhosein2004/proxy-pilot/commit/d3a629e9d156bdb2645d5c41ab299ff77c9d053d))
+
 ## [0.6.2](https://github.com/amirhosein2004/proxy-pilot/compare/v0.6.1...v0.6.2) (2026-12-04)
 
 ### Features & Docs
