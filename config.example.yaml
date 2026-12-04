@@ -83,7 +83,8 @@ probe:
 # 4. Alerting Channels (VPN-Independent)
 # ------------------------------------------------------------------------------
 notify:
-  cooldown_secs: 300         # Wait 5 minutes before repeating a critical alert
+  cooldown_secs: 300                   # Wait 5 minutes before repeating a critical alert
+  empty_profiles_reminder_secs: 300    # Remind every 5 minutes when 0 profiles are configured (0 disables)
 
   bale:
     enabled: true

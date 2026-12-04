@@ -449,6 +449,7 @@ mod tests {
             },
             notify: NotifyConfig {
                 cooldown_secs: 300,
+                empty_profiles_reminder_secs: 300,
                 bale: None,
             },
         }
