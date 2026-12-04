@@ -92,9 +92,15 @@ pub struct ProbeTarget {
     pub blocked_status: Vec<u16>,
 }
 
+fn default_empty_profiles_reminder_secs() -> u64 {
+    300
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NotifyConfig {
     pub cooldown_secs: u64,
+    #[serde(default = "default_empty_profiles_reminder_secs")]
+    pub empty_profiles_reminder_secs: u64,
     pub bale: Option<BaleConfig>,
 }
 

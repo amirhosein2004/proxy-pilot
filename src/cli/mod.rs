@@ -167,21 +167,33 @@ pub(super) async fn notify_all(notifiers: &[Box<dyn Notifier>], event: &AlertEve
 }
 
 async fn run_daemon(config_path: &Path) -> Result<()> {
-    let raw = AppConfig::load_raw(config_path).await?;
-    let notifiers = build_notifiers(&raw)?;
-    if raw.profiles.is_empty() {
-        notify_all(
-            &notifiers,
-            &AlertEvent {
-                severity: AlertSeverity::Critical,
-                title: "No proxy profiles configured".into(),
-                message: "0 proxy profiles found in config.yaml. Please import new profiles (`proxy-pilot import`).".into(),
-            },
-        )
-        .await;
-    }
-    raw.validate()?;
-    let cfg = raw;
+    let cfg = loop {
+        let raw = AppConfig::load_raw(config_path).await?;
+        let notifiers = build_notifiers(&raw)?;
+        if !raw.profiles.is_empty() {
+            raw.validate()?;
+            break raw;
+        }
+        let reminder_secs = raw.notify.empty_profiles_reminder_secs;
+        if reminder_secs > 0 {
+            notify_all(
+                &notifiers,
+                &AlertEvent {
+                    severity: AlertSeverity::Critical,
+                    title: "No proxy profiles configured".into(),
+                    message: "0 proxy profiles found in config.yaml. Please import new profiles (`proxy-pilot import`).".into(),
+                },
+            )
+            .await;
+        }
+        let wait_secs = if reminder_secs > 0 { reminder_secs } else { 30 };
+        tracing::warn!(
+            retry_secs = wait_secs,
+            "no proxy profiles configured; waiting before re-checking config"
+        );
+        tokio::time::sleep(Duration::from_secs(wait_secs)).await;
+    };
+    let notifiers = build_notifiers(&cfg)?;
     let timeout = Duration::from_secs(cfg.probe.timeout_secs);
     let core = build_core(&cfg)?;
     let probe: Box<dyn HealthProbe> =
