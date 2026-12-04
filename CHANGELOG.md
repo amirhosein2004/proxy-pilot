@@ -4,6 +4,14 @@ All notable changes to `proxy-pilot` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1](https://github.com/amirhosein2004/proxy-pilot/compare/v0.6.0...v0.6.1) (2026-12-04)
+
+### Packaging & Docs
+
+* prepare `Cargo.toml` metadata for crates.io and add automated `cargo publish` job to release workflow
+* add macOS (`scripts/install-macos.sh`) and Windows (`scripts/install.ps1`) installer scripts
+* update `README.md` with badges, macOS/Windows/Cargo install instructions, and quick usage
+
 ## [0.6.0](https://github.com/amirhosein2004/proxy-pilot/compare/v0.5.0...v0.6.0) (2026-12-04)
 
 
