@@ -75,7 +75,10 @@ sudo proxy-pilot import
 proxy-pilot import
 
 # Benchmark all profiles in parallel and reorder by latency
-proxy-pilot probe
+proxy-pilot benchmark
+
+# Remove all dead/unhealthy profiles
+proxy-pilot prune
 
 # Check active core and profile status
 proxy-pilot status

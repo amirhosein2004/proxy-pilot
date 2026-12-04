@@ -119,6 +119,19 @@ pub async fn remove_profile(config_path: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+pub async fn remove_all_profiles(config_path: &Path) -> Result<()> {
+    let mut cfg = AppConfig::load_raw(config_path).await?;
+    let count = cfg.profiles.len();
+    if count == 0 {
+        println!("No profiles to remove.");
+        return Ok(());
+    }
+    cfg.profiles.clear();
+    cfg.save_atomic(config_path).await?;
+    println!("Removed all {count} profile(s).");
+    Ok(())
+}
+
 pub async fn list_profiles(config_path: &Path) -> Result<()> {
     let mut cfg = AppConfig::load_raw(config_path).await?;
     cfg.profiles.sort_by_key(|p| p.priority);
@@ -183,4 +196,54 @@ pub async fn run_benchmark(config_path: &Path, prune_dead: bool) -> Result<()> {
         cfg.save_atomic(config_path).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+    use tempfile::NamedTempFile;
+
+    use crate::cli::{Cli, Commands};
+
+    const SAMPLE_YAML: &str = include_str!("../../config.example.yaml");
+
+    #[tokio::test]
+    async fn remove_all_profiles_clears_config_and_handles_empty() {
+        let tmp = NamedTempFile::new().unwrap();
+        tokio::fs::write(tmp.path(), SAMPLE_YAML).await.unwrap();
+
+        remove_all_profiles(tmp.path()).await.unwrap();
+        let after = AppConfig::load_raw(tmp.path()).await.unwrap();
+        assert!(after.profiles.is_empty());
+
+        // Calling again on an already-empty list succeeds cleanly.
+        remove_all_profiles(tmp.path()).await.unwrap();
+    }
+
+    #[test]
+    fn cli_remove_accepts_all_or_name_and_rejects_both_or_neither() {
+        let parsed_all = Cli::try_parse_from(["proxy-pilot", "remove", "--all"]).unwrap();
+        assert!(matches!(
+            parsed_all.command,
+            Commands::Remove {
+                name: None,
+                all: true,
+                ..
+            }
+        ));
+
+        let parsed_name = Cli::try_parse_from(["proxy-pilot", "remove", "--name", "de-1"]).unwrap();
+        assert!(matches!(
+            parsed_name.command,
+            Commands::Remove {
+                name: Some(_),
+                all: false,
+                ..
+            }
+        ));
+
+        assert!(Cli::try_parse_from(["proxy-pilot", "remove"]).is_err());
+        assert!(Cli::try_parse_from(["proxy-pilot", "remove", "--all", "--name", "de-1"]).is_err());
+    }
 }

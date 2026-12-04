@@ -63,12 +63,15 @@ pub enum Commands {
         /// Optional inline `vless://...` links or `name,tag` entries
         links: Vec<String>,
     },
-    /// Remove a proxy profile by name
+    /// Remove a proxy profile by name, or remove all profiles with --all
     Remove {
         #[arg(short, long, default_value = "/etc/proxy-pilot/config.yaml")]
         config: PathBuf,
-        #[arg(long)]
-        name: String,
+        #[arg(long, required_unless_present = "all", conflicts_with = "all")]
+        name: Option<String>,
+        /// Remove all saved proxy profiles from config.yaml
+        #[arg(long, conflicts_with = "name")]
+        all: bool,
     },
     /// List all saved proxy profiles
     List {
@@ -108,7 +111,17 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             no_benchmark,
             links,
         } => profiles::import_profiles(&config, file.as_deref(), &links, !no_benchmark).await,
-        Commands::Remove { config, name } => profiles::remove_profile(&config, &name).await,
+        Commands::Remove { config, name, all } => {
+            if all {
+                profiles::remove_all_profiles(&config).await
+            } else if let Some(name) = name {
+                profiles::remove_profile(&config, &name).await
+            } else {
+                Err(PilotError::Config(
+                    "either --name <NAME> or --all must be provided".into(),
+                ))
+            }
+        }
         Commands::List { config } => profiles::list_profiles(&config).await,
         Commands::Benchmark { config } => profiles::run_benchmark(&config, false).await,
         Commands::Prune { config } => profiles::run_benchmark(&config, true).await,
