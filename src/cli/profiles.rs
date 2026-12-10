@@ -309,4 +309,13 @@ mod tests {
         assert!(Cli::try_parse_from(["proxy-pilot", "remove"]).is_err());
         assert!(Cli::try_parse_from(["proxy-pilot", "remove", "--all", "--name", "de-1"]).is_err());
     }
+
+    #[test]
+    fn cli_parses_enable_and_disable_commands() {
+        let enable = Cli::try_parse_from(["proxy-pilot", "enable"]).unwrap();
+        assert!(matches!(enable.command, Commands::Enable { .. }));
+
+        let disable = Cli::try_parse_from(["proxy-pilot", "disable"]).unwrap();
+        assert!(matches!(disable.command, Commands::Disable { .. }));
+    }
 }

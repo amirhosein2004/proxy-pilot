@@ -15,6 +15,8 @@
 | `proxy-pilot remove` | Removes a single profile by name (`--name <n>`) or all profiles (`--all`) from `config.yaml`. |
 | `proxy-pilot benchmark` | Tests all profiles in parallel, ranks healthy ones by lowest latency (ms), updates `priority`, and activates the fastest. |
 | `proxy-pilot prune` | Tests all profiles in parallel, removes **all dead/unhealthy** profiles from `config.yaml`, and saves the sorted healthy list. |
+| `proxy-pilot enable` | Enables and starts both the proxy core (`xray`) and `proxy-pilot` systemd services on Linux. |
+| `proxy-pilot disable` | Disables and stops both `proxy-pilot` and the proxy core (`xray`) systemd services on Linux. |
 
 ---
 
@@ -101,6 +103,44 @@ Tests all saved profiles in parallel, **removes every dead/unhealthy profile** f
 
 ```bash
 proxy-pilot prune
+```
+
+### `enable` / `disable` (Linux `systemd`)
+Convenience commands to start/enable or stop/disable both `proxy-pilot` and the configured proxy core service (e.g., `xray`) in one step.
+- `-c, --config <PATH>`: Path to `config.yaml` (default: `/etc/proxy-pilot/config.yaml`).
+
+```bash
+# Permanently stop and disable proxy-pilot + xray (survives reboot)
+sudo proxy-pilot disable
+
+# Re-enable and start xray + proxy-pilot
+sudo proxy-pilot enable
+```
+
+#### Equivalent Linux `systemd` & Cleanup Commands
+If you prefer managing services directly with `systemctl`:
+
+```bash
+# Stop temporarily (starts again after reboot)
+sudo systemctl stop proxy-pilot xray
+
+# Disable permanently (does not start after reboot; preserves config)
+sudo systemctl disable --now proxy-pilot xray
+
+# Check status (should print "inactive" for both)
+systemctl is-active proxy-pilot xray
+
+# Re-enable and start later
+sudo systemctl enable --now xray proxy-pilot
+
+# Clear proxy env vars in the current shell if set
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+
+# Full uninstall (removes binary, service unit, and config)
+sudo systemctl disable --now proxy-pilot xray
+sudo rm -f /etc/systemd/system/proxy-pilot.service /usr/local/bin/proxy-pilot
+sudo rm -rf /etc/proxy-pilot
+sudo systemctl daemon-reload
 ```
 
 ### `setup`
