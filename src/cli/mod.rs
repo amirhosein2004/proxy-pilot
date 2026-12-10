@@ -88,6 +88,16 @@ pub enum Commands {
         #[arg(short, long, default_value = "/etc/proxy-pilot/config.yaml")]
         config: PathBuf,
     },
+    /// Enable and start proxy-pilot and the proxy core systemd services (Linux)
+    Enable {
+        #[arg(short, long, default_value = "/etc/proxy-pilot/config.yaml")]
+        config: PathBuf,
+    },
+    /// Disable and stop proxy-pilot and the proxy core systemd services (Linux)
+    Disable {
+        #[arg(short, long, default_value = "/etc/proxy-pilot/config.yaml")]
+        config: PathBuf,
+    },
 }
 
 pub async fn dispatch(cli: Cli) -> Result<()> {
@@ -125,6 +135,8 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         Commands::List { config } => profiles::list_profiles(&config).await,
         Commands::Benchmark { config } => profiles::run_benchmark(&config, false).await,
         Commands::Prune { config } => profiles::run_benchmark(&config, true).await,
+        Commands::Enable { config } => toggle_services(&config, true).await,
+        Commands::Disable { config } => toggle_services(&config, false).await,
     }
 }
 
@@ -218,5 +230,44 @@ async fn show_status(config_path: &Path) -> Result<()> {
     println!("Active:    {}", active.as_deref().unwrap_or("unknown"));
     println!("Profiles:  {}", cfg.profiles.len());
     println!("Targets:   {}", cfg.probe.targets.len());
+    Ok(())
+}
+
+async fn toggle_services(config_path: &Path, enable: bool) -> Result<()> {
+    let core_service = AppConfig::load_raw(config_path)
+        .await
+        .map(|cfg| cfg.core.service_name)
+        .unwrap_or_else(|_| "xray".to_string());
+
+    let (action, services): (&str, [&str; 2]) = if enable {
+        ("enable", [core_service.as_str(), "proxy-pilot"])
+    } else {
+        ("disable", ["proxy-pilot", core_service.as_str()])
+    };
+
+    let status = tokio::process::Command::new("systemctl")
+        .arg(action)
+        .arg("--now")
+        .args(services)
+        .status()
+        .await
+        .map_err(|err| {
+            PilotError::Core(format!(
+                "failed to run `systemctl {action} --now`: {err} (this command requires Linux systemd)"
+            ))
+        })?;
+
+    if !status.success() {
+        return Err(PilotError::Core(format!(
+            "`systemctl {action} --now {} {}` exited with {status} (try running with sudo)",
+            services[0], services[1]
+        )));
+    }
+
+    if enable {
+        println!("Enabled and started '{}' and 'proxy-pilot'.", core_service);
+    } else {
+        println!("Disabled and stopped 'proxy-pilot' and '{}'.", core_service);
+    }
     Ok(())
 }
