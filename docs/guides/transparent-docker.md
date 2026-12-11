@@ -58,6 +58,12 @@ server=8.8.8.8
 
 > **Note (`systemd-resolved`):** If port `53` on `127.0.0.53` is already used by `systemd-resolved`, leave it alone — just remove `interface=lo` above and add `listen-address=172.17.0.1` instead.
 
+If UFW is active, allow DNS access from Docker's private subnet range. This rule limits access to those source addresses, keeping port `53` closed to the public internet.
+
+```bash
+sudo ufw allow from 172.16.0.0/12 to any port 53
+```
+
 ### Step 3: Point Docker to Local DNS
 Edit `/etc/docker/daemon.json` (use your `docker0` IP, usually `172.17.0.1`):
 
@@ -122,6 +128,12 @@ sudo systemctl restart proxy-pilot
 ---
 
 ## Verify Everything Works
+
+Check the `proxy-pilot` and Xray configuration, services, `nftables` table and set, `dnsmasq` drop-in, and Docker DNS settings together:
+
+```bash
+sudo proxy-pilot transparent status
+```
 
 Run these 5 checks on the server:
 

@@ -155,11 +155,7 @@ pub fn ensure_dns_routing_rule(xray_json: &mut Value, proxy_outbound_tag: &str) 
         return false;
     };
 
-    if let Some(existing) = rules.iter_mut().find(|rule| {
-        rule.get("inboundTag")
-            .and_then(Value::as_array)
-            .is_some_and(|tags| tags.iter().any(|t| t.as_str() == Some(DNS_INBOUND_TAG)))
-    }) {
+    if let Some(existing) = rules.iter_mut().find(|rule| matches_dns_inbound(rule)) {
         if *existing != desired {
             *existing = desired;
             return true;
@@ -173,12 +169,34 @@ pub fn ensure_dns_routing_rule(xray_json: &mut Value, proxy_outbound_tag: &str) 
 
 /// Returns `true` if `dns-in` inbound is configured in Xray `config.json`.
 pub fn has_dns_inbound(xray_json: &Value) -> bool {
+    has_inbound(xray_json, DNS_INBOUND_TAG)
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn has_tproxy_inbound(xray_json: &Value) -> bool {
+    has_inbound(xray_json, TPROXY_INBOUND_TAG)
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn has_dns_routing_rule(xray_json: &Value) -> bool {
+    xray_json["routing"]["rules"]
+        .as_array()
+        .is_some_and(|rules| rules.iter().any(matches_dns_inbound))
+}
+
+fn matches_dns_inbound(rule: &Value) -> bool {
+    rule["inboundTag"]
+        .as_array()
+        .is_some_and(|tags| tags.iter().any(|tag| tag.as_str() == Some(DNS_INBOUND_TAG)))
+}
+
+fn has_inbound(xray_json: &Value, tag: &str) -> bool {
     xray_json
         .get("inbounds")
         .and_then(Value::as_array)
         .is_some_and(|arr| {
             arr.iter()
-                .any(|item| item.get("tag").and_then(Value::as_str) == Some(DNS_INBOUND_TAG))
+                .any(|item| item.get("tag").and_then(Value::as_str) == Some(tag))
         })
 }
 
@@ -299,6 +317,35 @@ mod tests {
         assert!(ensure_dns_routing_rule(&mut xray, "proxy-fi-2"));
         assert_eq!(xray["routing"]["rules"][0]["outboundTag"], "proxy-fi-2");
         assert!(!ensure_dns_routing_rule(&mut xray, "proxy-fi-2"));
+    }
+
+    #[test]
+    fn detects_transparent_xray_entries_independently() {
+        let mut xray = json!({
+            "inbounds": [{"tag": "tproxy-in"}, {"tag": "dns-in"}, {"tag": "socks-in"}],
+            "routing": {"rules": [
+                {"inboundTag": ["socks-in"], "outboundTag": "direct"},
+                {"inboundTag": ["dns-in"], "outboundTag": "proxy-de-1"}
+            ]}
+        });
+        assert!(has_tproxy_inbound(&xray));
+        assert!(has_dns_inbound(&xray));
+        assert!(has_dns_routing_rule(&xray));
+
+        xray["inbounds"] = json!([{"tag": "dns-in"}]);
+        xray["routing"]["rules"] = json!([
+            {"inboundTag": ["dns-in-other"]},
+            {"inboundTag": "dns-in"}
+        ]);
+        assert!(!has_tproxy_inbound(&xray));
+        assert!(has_dns_inbound(&xray));
+        assert!(!has_dns_routing_rule(&xray));
+
+        for xray in [json!({}), json!({"inbounds": {}, "routing": {"rules": 3}})] {
+            assert!(!has_tproxy_inbound(&xray));
+            assert!(!has_dns_inbound(&xray));
+            assert!(!has_dns_routing_rule(&xray));
+        }
     }
 
     #[tokio::test]

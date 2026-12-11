@@ -287,6 +287,38 @@ mod tests {
     }
 
     #[test]
+    fn older_configs_default_missing_transparent_settings() {
+        let raw = include_str!("../../config.example.yaml");
+        let mut yaml: serde_yaml::Mapping = serde_yaml::from_str(raw).unwrap();
+        yaml.remove("routing");
+        let base = serde_yaml::to_string(&yaml).unwrap();
+
+        for (routing, enabled, dns_port) in [
+            ("", false, 1053),
+            ("routing: {mode: bypass_ir}\n", false, 1053),
+            ("routing: {transparent: {}}\n", false, 1053),
+            (
+                "routing: {transparent: {enabled: true, dns_port: 2053}}\n",
+                true,
+                2053,
+            ),
+        ] {
+            let config = AppConfig::parse_yaml(&format!("{base}{routing}")).unwrap();
+            config.validate().unwrap();
+            let transparent = config.routing.transparent;
+            assert_eq!(transparent.enabled, enabled);
+            assert_eq!(transparent.tproxy_port, 12345);
+            assert_eq!(transparent.dns_port, dns_port);
+            assert_eq!(
+                transparent.dnsmasq_conf_path,
+                "/etc/dnsmasq.d/proxy-pilot.conf"
+            );
+            assert_eq!(transparent.nft_table, "proxy_pilot");
+            assert_eq!(transparent.nft_set, "proxy_v4");
+        }
+    }
+
+    #[test]
     fn rejects_empty_profiles() {
         let raw = include_str!("../../config.example.yaml");
         let mut cfg = AppConfig::parse_yaml(raw).unwrap();

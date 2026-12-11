@@ -4,6 +4,19 @@ All notable changes to `proxy-pilot` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Opt-in Transparent Split-Tunnel Proxy for Linux Docker containers. `dnsmasq` and `nftables` TPROXY route whitelisted domains through Xray, while other traffic stays direct. Existing configurations default to disabled.
+- Read-only `proxy-pilot transparent status` command for checking the Xray configuration, Linux services, `nftables` table and set, `dnsmasq` drop-in, and Docker DNS settings.
+- UFW setup instructions for allowing DNS from Docker's private subnet range.
+- ShellCheck in CI for all Bash scripts under `scripts/`.
+- Initial Rust project structure with core-agnostic traits (`ProxyCore`, `HealthProbe`, `Notifier`).
+- Configuration template (`config.example.yaml`) and `systemd` unit (`deploy/proxy-pilot.service`).
+- GitHub Actions CI (`fmt`, `clippy`, `test`) and static Linux `musl` Release workflows.
+- Pre-commit configuration (`.pre-commit-config.yaml`) and technical documentation.
+
 ## [0.8.0](https://github.com/amirhosein2004/proxy-pilot/compare/v0.7.1...v0.8.0) (2026-12-10)
 
 ### Features & Docs
@@ -61,11 +74,3 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Features
 
 * add parallel non-disruptive benchmark and auto-benchmark on import ([bfeb536](https://github.com/amirhosein2004/proxy-pilot/commit/bfeb5364f87d0ccae7f31454f72fcb5e98c33636))
-
-## [Unreleased]
-
-### Added
-- Initial Rust project structure with core-agnostic traits (`ProxyCore`, `HealthProbe`, `Notifier`).
-- Configuration template (`config.example.yaml`) and `systemd` unit (`deploy/proxy-pilot.service`).
-- GitHub Actions CI (`fmt`, `clippy`, `test`) and static Linux `musl` Release workflows.
-- Pre-commit configuration (`.pre-commit-config.yaml`) and technical documentation.
