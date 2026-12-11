@@ -9,6 +9,12 @@ Core-agnostic proxy health monitor, automatic failover daemon, and multi-channel
 
 ---
 
+## Demo
+
+https://github.com/user-attachments/assets/1223e008-8e69-4de5-adb4-0fc0672bfd13
+
+---
+
 ## Key Features
 
 - **Real End-to-End Health Probes:** Tests actual access to filtered targets (Gemini, YouTube, Telegram) through the active proxy, distinguishing tunnel outages from IP geo-blocks (`403` / `429`).
