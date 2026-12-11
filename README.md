@@ -5,23 +5,25 @@
 [![CI](https://github.com/amirhosein2004/proxy-pilot/actions/workflows/ci.yml/badge.svg)](https://github.com/amirhosein2004/proxy-pilot/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Core-agnostic proxy health monitor, automatic failover daemon, and multi-channel alerting tool written in Rust for Linux servers — battle-tested on Iran server deployments and designed to work on any restricted or geo-blocked network worldwide.
+Core-agnostic proxy health monitor, automatic failover daemon, and multi-channel alerting tool written in Rust for Linux servers — battle-tested on restricted and geo-blocked networks.
 
-## Features
+---
 
-- **Real End-to-End Health Probes:** Tests actual access to sanctioned/filtered targets (e.g. Gemini, YouTube, Telegram) through the active proxy, distinguishing tunnel outages from IP geo-blocks (`403` / `429`).
-- **Automatic Failover & Anti-Flapping:** Switches to the next healthy proxy profile only after consecutive failures (`failure_threshold`), and automatically recovers previously failed profiles.
-- **Non-Disruptive Periodic Background Benchmarking:** Every `15` minutes (`benchmark_interval_secs: 900`), probes all profiles in parallel using an isolated temporary core session without interrupting active traffic, updating `priority` order automatically.
-- **Safe Auto-Prune with Direct Connectivity Check:** Automatically removes profiles that stay continuously dead for `24` hours (`auto_prune_after_hours`), guarded by a configurable direct (non-proxied) `direct_check_url` (e.g., a domestic site in Iran or any local reachable URL in other regions) so a host internet outage never deletes valid profiles.
-- **VPN-Independent Alerting:**
-  - **Bale Bot API** (default Iranian messenger channel)
-  - Planned: **Heartbeat / Dead Man's Switch**, **SMS**, **Email**, **Webhook**
-- **Core-Agnostic Architecture:** Starts with **Xray** (including automatic installation and profile management), designed to support **sing-box** and other cores without changing the engine.
-- **Single Static Binary:** Distributed via GitHub Releases (`musl` static Linux binaries) with zero runtime dependencies on the target server.
+## Key Features
+
+- **Real End-to-End Health Probes:** Tests actual access to filtered targets (Gemini, YouTube, Telegram) through the active proxy, distinguishing tunnel outages from IP geo-blocks (`403` / `429`).
+- **Automatic Failover & Anti-Flapping:** Switches to the next healthy profile only after consecutive failures (`failure_threshold`), and automatically recovers profiles when healthy again.
+- **Non-Disruptive Background Benchmarking:** Periodically (`benchmark_interval_secs: 900`) benchmarks all profiles in parallel in an isolated session without interrupting live traffic, re-ranking `priority` automatically.
+- **Safe Auto-Prune:** Removes profiles dead for `24` hours straight (`auto_prune_after_hours`), guarded by a direct connectivity check (`direct_check_url`) so host internet outages never delete valid profiles.
+- **VPN-Independent Alerting:** Sends critical alerts via **Bale Bot API** (planned: Heartbeat, SMS, Email, Webhook).
+- **Optional Transparent Split-Tunnel for Docker (Linux Only):** Route only `routing.whitelist_domains` from Docker containers through Xray via `nftables` + `TPROXY` + `dnsmasq` — zero code or `HTTPS_PROXY` changes in your apps, while normal traffic bypasses Xray completely.
+- **Single Static Binary:** Distributed via GitHub Releases (`musl` static Linux binaries) with zero runtime dependencies.
+
+---
 
 ## Quick Install
 
-### Linux (recommended for servers)
+### Linux (Recommended for Servers)
 Downloads the static binary, verifies `SHA-256`, installs Xray if needed, sets up `/etc/proxy-pilot/config.yaml`, and enables `systemd`:
 
 ```bash
@@ -29,38 +31,45 @@ curl -fsSL https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/scr
 ```
 
 ### macOS (Intel & Apple Silicon)
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/scripts/install-macos.sh | bash
 ```
 
 ### Windows (PowerShell)
+
 ```powershell
 irm https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/scripts/install.ps1 | iex
 ```
 
 ### Cargo (crates.io)
-If you have Rust/Cargo installed:
+
 ```bash
 cargo install proxy-pilot --locked
 ```
 
-> **Note:** `cargo install` only installs the `proxy-pilot` binary into `~/.cargo/bin` (it does not create `config.yaml`, install Xray, or set up `systemd`). After installing with Cargo:
-> - Download [`config.example.yaml`](config.example.yaml) as `config.yaml`, then run `proxy-pilot import --config config.yaml` and `proxy-pilot run --config config.yaml`.
-> - Or, on a Linux server where you want automatic Xray + `systemd` setup, run the Linux installer script (`scripts/install.sh`) instead.
+> [!NOTE]
+> `cargo install` only installs the `proxy-pilot` binary into `~/.cargo/bin` (it does not create `config.yaml`, install Xray, or set up `systemd`). Download [`config.example.yaml`](config.example.yaml) as `config.yaml`, then run `proxy-pilot import --config config.yaml` and `proxy-pilot run --config config.yaml`.
 
-### Manual install (Linux, without script)
+<details>
+<summary><strong>Manual Install on Linux (without installer script)</strong></summary>
+
 ```bash
 # 1. Download binary + checksum (replace amd64 with arm64 on ARM servers)
-curl -fsSL -o proxy-pilot-linux-amd64 https://github.com/amirhosein2004/proxy-pilot/releases/latest/download/proxy-pilot-linux-amd64
-curl -fsSL -o proxy-pilot-linux-amd64.sha256 https://github.com/amirhosein2004/proxy-pilot/releases/latest/download/proxy-pilot-linux-amd64.sha256
+curl -fsSL -o proxy-pilot-linux-amd64 \
+  https://github.com/amirhosein2004/proxy-pilot/releases/latest/download/proxy-pilot-linux-amd64
+curl -fsSL -o proxy-pilot-linux-amd64.sha256 \
+  https://github.com/amirhosein2004/proxy-pilot/releases/latest/download/proxy-pilot-linux-amd64.sha256
 sha256sum -c proxy-pilot-linux-amd64.sha256
 sudo install -m 0755 proxy-pilot-linux-amd64 /usr/local/bin/proxy-pilot
 
 # 2. Config & systemd service
 sudo mkdir -p /etc/proxy-pilot
-sudo curl -fsSL -o /etc/proxy-pilot/config.yaml https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/config.example.yaml
+sudo curl -fsSL -o /etc/proxy-pilot/config.yaml \
+  https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/config.example.yaml
 sudo chmod 600 /etc/proxy-pilot/config.yaml
-sudo curl -fsSL -o /etc/systemd/system/proxy-pilot.service https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/deploy/proxy-pilot.service
+sudo curl -fsSL -o /etc/systemd/system/proxy-pilot.service \
+  https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/deploy/proxy-pilot.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now proxy-pilot
 
@@ -68,28 +77,55 @@ sudo systemctl enable --now proxy-pilot
 sudo proxy-pilot import
 ```
 
+</details>
+
+---
+
 ## Quick Usage
 
+| Command | Description |
+| --- | --- |
+| `proxy-pilot import` | Import `vless://` profiles interactively |
+| `proxy-pilot benchmark` | Benchmark all profiles in parallel and reorder by latency |
+| `proxy-pilot prune` | Remove dead/unhealthy profiles |
+| `proxy-pilot status` | Show active core and profile status |
+| `proxy-pilot run` | Run the watchdog daemon in the foreground |
+
+---
+
+## Optional: Transparent Proxy for Docker Containers (Linux Only)
+
+Running Dockerized projects on a Linux server? You do **not** need to set `HTTP_PROXY` / `HTTPS_PROXY` or modify application code to reach filtered domains (e.g. `api.telegram.org`).
+
+1. Add the domain to `routing.whitelist_domains` in `/etc/proxy-pilot/config.yaml`.
+2. Set `routing.transparent.enabled: true`.
+3. Install the `nftables` helper script & service once:
+
 ```bash
-# Import vless:// profiles interactively
-proxy-pilot import
+sudo curl -fsSL -o /usr/local/bin/proxy-pilot-tproxy \
+  https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/scripts/transparent-proxy.sh
+sudo chmod 0755 /usr/local/bin/proxy-pilot-tproxy
 
-# Benchmark all profiles in parallel and reorder by latency
-proxy-pilot benchmark
+sudo curl -fsSL -o /etc/systemd/system/proxy-pilot-tproxy.service \
+  https://raw.githubusercontent.com/amirhosein2004/proxy-pilot/main/deploy/proxy-pilot-tproxy.service
 
-# Remove all dead/unhealthy profiles
-proxy-pilot prune
-
-# Check active core and profile status
-proxy-pilot status
-
-# Run the watchdog daemon in the foreground
-proxy-pilot run
+sudo systemctl daemon-reload
+sudo systemctl enable --now proxy-pilot-tproxy
 ```
+
+> [!TIP]
+> Follow the full step-by-step guide (including `dnsmasq`, `/etc/docker/daemon.json`, verification, and rollback):
+>
+> **[`docs/guides/transparent-docker.md`](docs/guides/transparent-docker.md)**
+
+> [!NOTE]
+> **Windows & macOS:** This feature is Linux-only. Keep `routing.transparent.enabled: false` and use explicit proxy settings or a TUN client instead.
+
+---
 
 ## Documentation
 
-See [`docs/README.md`](docs/README.md) for the full technical documentation index, architecture overview, coding standards, and extension guides.
+See [`docs/README.md`](docs/README.md) for the full documentation index, architecture overview, coding standards, and guides.
 
 ## License
 

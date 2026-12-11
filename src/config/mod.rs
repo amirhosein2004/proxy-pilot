@@ -23,6 +23,58 @@ pub struct RoutingConfig {
     pub mode: String,
     #[serde(default)]
     pub whitelist_domains: Vec<String>,
+    /// Optional transparent split-tunnel settings (nftables + TPROXY + dnsmasq) for Docker.
+    #[serde(default)]
+    pub transparent: TransparentConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TransparentConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_tproxy_port")]
+    pub tproxy_port: u16,
+    #[serde(default = "default_dns_port")]
+    pub dns_port: u16,
+    #[serde(default = "default_dnsmasq_conf_path")]
+    pub dnsmasq_conf_path: String,
+    #[serde(default = "default_nft_table")]
+    pub nft_table: String,
+    #[serde(default = "default_nft_set")]
+    pub nft_set: String,
+}
+
+fn default_tproxy_port() -> u16 {
+    12345
+}
+
+fn default_dns_port() -> u16 {
+    1053
+}
+
+fn default_dnsmasq_conf_path() -> String {
+    "/etc/dnsmasq.d/proxy-pilot.conf".to_string()
+}
+
+fn default_nft_table() -> String {
+    "proxy_pilot".to_string()
+}
+
+fn default_nft_set() -> String {
+    "proxy_v4".to_string()
+}
+
+impl Default for TransparentConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            tproxy_port: default_tproxy_port(),
+            dns_port: default_dns_port(),
+            dnsmasq_conf_path: default_dnsmasq_conf_path(),
+            nft_table: default_nft_table(),
+            nft_set: default_nft_set(),
+        }
+    }
 }
 
 fn default_routing_mode() -> String {
@@ -34,6 +86,7 @@ impl Default for RoutingConfig {
         Self {
             mode: default_routing_mode(),
             whitelist_domains: Vec::new(),
+            transparent: TransparentConfig::default(),
         }
     }
 }

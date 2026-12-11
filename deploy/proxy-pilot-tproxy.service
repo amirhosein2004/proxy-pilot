@@ -1,0 +1,13 @@
+[Unit]
+Description=proxy-pilot Transparent Split-Tunnel (nftables + TPROXY for Docker)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/proxy-pilot-tproxy apply
+ExecStop=/usr/local/bin/proxy-pilot-tproxy clean
+
+[Install]
+WantedBy=multi-user.target

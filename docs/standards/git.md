@@ -3,7 +3,9 @@
 ## 1. Branching Model (Trunk-Based)
 
 - **`main` is the single long-lived branch** and must always stay green (CI passing).
-- All changes happen on **short-lived branches** created from `origin/main`, merged via **squash merge** after CI passes, and deleted immediately after merge.
+- **Never push directly to `main`** unless the owner explicitly authorizes a direct push to `main`.
+- All changes happen on **short-lived branches** created from `origin/main`, opened as a Pull Request to `main`, and merged via **squash merge** after CI passes.
+- **Branch Cleanup:** Immediately after a PR is merged, delete the merged branch from **both remote (`origin`) and local** (`git branch -d <branch>` and `git push origin --delete <branch>`, or `gh pr merge --squash --delete-branch` + local cleanup), and prune stale remote-tracking refs (`git fetch --prune`).
 
 ## 2. Creating & Naming Branches
 
@@ -22,18 +24,17 @@ Use **Conventional Commits** (`<type>(<scope>): <imperative summary>`), e.g.:
 - `fix(probe): classify HTTP 429 as geo-blocked`
 - `docs(git): document release checklist`
 
-## 4. Tagging & Releases (SemVer)
+## 4. Automated Releases (`release-please` + `release.yml`)
 
-`proxy-pilot` uses Semantic Versioning (`vMAJOR.MINOR.PATCH`, pre-releases `v0.1.0-rc.1`):
+`proxy-pilot` uses Semantic Versioning (`vMAJOR.MINOR.PATCH`) managed automatically by `.github/workflows/release-please.yml`:
 
-1. Ensure `main` is green (`fmt`, `clippy`, `test`).
-2. Bump `version` in `Cargo.toml` and update `CHANGELOG.md` on `main`.
-3. Create and push an **annotated** tag (only when explicitly authorized by the owner):
-   ```bash
-   git tag -a v0.1.0 -m "Release v0.1.0"
-   git push origin v0.1.0
-   ```
-4. Pushing `v*` triggers `.github/workflows/release.yml` to build and publish static Linux `musl` binaries (`amd64`, `arm64`) with `.sha256` checksums.
+1. **Do NOT manually bump `Cargo.toml` / `CHANGELOG.md`, create `v*` tags, or run `gh release create`** unless explicitly instructed by the owner.
+2. Merge your feature/fix PR (with a Conventional Commit title such as `feat(...): ...` or `fix(...): ...`) into `main` after CI passes.
+3. `release-please` automatically opens (or updates) a **Release PR** (`chore(main): release X.Y.Z`) on `main`.
+4. When the owner approves and merges that **Release PR**, GitHub Actions automatically:
+   - creates the `vX.Y.Z` tag and GitHub Release,
+   - runs `.github/workflows/release.yml` (with `secrets: inherit`) to build and upload all 5 platform binaries (`linux-amd64`, `linux-arm64`, `macos-amd64`, `macos-arm64`, `windows-amd64`) + `.sha256` checksums,
+   - publishes the new version to `crates.io` (and `docs.rs`).
 5. **Immutable Tags:** Never move, delete, or re-create a pushed `v*` tag.
 
 ## 5. Git Authorization

@@ -6,8 +6,10 @@ Use this file as a router and read the linked owner documents before changing co
 
 ## Owner approval for Git and GitHub
 
+- **Always read `docs/standards/git.md` before performing any Git, branch, PR, tag, or release action.**
 - Inspect `git status` and relevant diffs before editing. Preserve the owner's staged, unstaged, and untracked work.
 - **Perform a Git commit, push, merge, tag, or pull request creation only when the owner explicitly requests that specific action.**
+- **Never push directly to `main`** unless the owner explicitly authorizes a direct push to `main`. Always use a new branch and open a PR to `main`; after merging a PR, delete the merged branch from both remote and local. Let `release-please` open the Release PR and merge that Release PR to trigger tags, GitHub Releases, binaries, and `crates.io` publishing automatically (do not manually tag/release).
 - Authorization for one action grants only that action. A request to implement, fix, or verify authorizes working-tree edits and local checks, not Git history or remote changes.
 - Include only in-scope files in an authorized commit. Never move, delete, or re-create a pushed release tag (`v*`).
 

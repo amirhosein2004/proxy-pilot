@@ -1,4 +1,5 @@
 pub mod benchmark;
+pub mod transparent;
 pub mod vless;
 
 use std::path::{Path, PathBuf};
@@ -73,6 +74,17 @@ impl XrayCore {
         }
         Self::write_config_atomic(&self.config_path, &json).await
     }
+
+    /// Ensure loopback TPROXY and DNS inbounds exist in Xray's `config.json` atomically.
+    pub async fn sync_transparent_inbounds(&self, tproxy_port: u16, dns_port: u16) -> Result<bool> {
+        let mut json = self.read_config_json().await?;
+        let changed =
+            transparent::ensure_tproxy_and_dns_inbounds(&mut json, tproxy_port, dns_port)?;
+        if changed {
+            Self::write_config_atomic(&self.config_path, &json).await?;
+        }
+        Ok(changed)
+    }
 }
 
 #[async_trait]
@@ -121,9 +133,16 @@ impl ProxyCore for XrayCore {
                 ))
             })?;
 
+        let mut changed = false;
         if pos > 0 {
             let selected = outbounds.remove(pos);
             outbounds.insert(0, selected);
+            changed = true;
+        }
+        if transparent::has_dns_inbound(&json) {
+            changed |= transparent::ensure_dns_routing_rule(&mut json, outbound_tag);
+        }
+        if changed {
             Self::write_config_atomic(&self.config_path, &json).await?;
         }
         Ok(())
