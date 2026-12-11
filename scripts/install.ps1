@@ -35,6 +35,23 @@ try {
     New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
     Copy-Item $BinTmp $BinPath -Force
 
+    $XrayCmd = Get-Command xray -ErrorAction SilentlyContinue
+    $XrayBin = if ($XrayCmd) { $XrayCmd.Source } else { Join-Path $BinDir "xray.exe" }
+    if (-not (Test-Path $XrayBin)) {
+        Write-Host "==> Xray not found; downloading official Xray-core for Windows..."
+        $XrayZip = Join-Path $TmpDir "Xray-windows-64.zip"
+        $XrayExtract = Join-Path $TmpDir "xray"
+        Invoke-WebRequest -Uri "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-windows-64.zip" -OutFile $XrayZip
+        Expand-Archive -Path $XrayZip -DestinationPath $XrayExtract -Force
+        Copy-Item (Join-Path $XrayExtract "xray.exe") $XrayBin -Force
+        foreach ($dat in @("geoip.dat", "geosite.dat")) {
+            $datPath = Join-Path $XrayExtract $dat
+            if (Test-Path $datPath) { Copy-Item $datPath (Join-Path $BinDir $dat) -Force }
+        }
+    } else {
+        Write-Host "==> Xray already installed at $XrayBin (skipping)."
+    }
+
     $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if ($UserPath -notlike "*$BinDir*") {
         $NewPath = if ($UserPath) { "$UserPath;$BinDir" } else { $BinDir }
@@ -44,9 +61,35 @@ try {
     }
 
     New-Item -ItemType Directory -Path $ConfigDir -Force | Out-Null
+    $XrayConfig = Join-Path $ConfigDir "xray-config.json"
+    if (-not (Test-Path $XrayConfig) -or ((Get-Item $XrayConfig).Length -eq 0)) {
+        Write-Host "==> Initializing minimal Xray config at $XrayConfig..."
+        @'
+{
+  "inbounds": [
+    {
+      "port": 10808,
+      "listen": "127.0.0.1",
+      "protocol": "socks",
+      "settings": { "udp": true }
+    }
+  ],
+  "outbounds": [
+    { "tag": "direct", "protocol": "freedom" }
+  ]
+}
+'@ | Set-Content -Path $XrayConfig -Encoding UTF8
+    }
+
     if (-not (Test-Path $ConfigPath)) {
         Write-Host "==> Creating default config at $ConfigPath..."
         Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Repo/main/config.example.yaml" -OutFile $ConfigPath
+        $YamlXrayBin = $XrayBin -replace '\\', '/'
+        $YamlXrayConfig = $XrayConfig -replace '\\', '/'
+        $Content = Get-Content -Path $ConfigPath -Raw
+        $Content = $Content -replace 'binary_path:.*', "binary_path: `"$YamlXrayBin`""
+        $Content = $Content -replace 'config_path:.*', "config_path: `"$YamlXrayConfig`""
+        Set-Content -Path $ConfigPath -Value $Content -Encoding UTF8
     } else {
         Write-Host "==> Existing $ConfigPath preserved."
     }
