@@ -40,6 +40,11 @@ pub enum Commands {
         #[arg(short, long, default_value = "/etc/proxy-pilot/config.yaml")]
         config: PathBuf,
     },
+    /// Inspect the transparent split-tunnel setup (Linux)
+    Transparent {
+        #[command(subcommand)]
+        command: TransparentCommand,
+    },
     /// Add a new proxy profile to config.yaml (appends without removing existing profiles)
     Add {
         #[arg(short, long, default_value = "/etc/proxy-pilot/config.yaml")]
@@ -100,6 +105,15 @@ pub enum Commands {
     },
 }
 
+#[derive(Debug, Subcommand)]
+pub enum TransparentCommand {
+    /// Report transparent proxy configuration and Linux service status
+    Status {
+        #[arg(short, long, default_value = "/etc/proxy-pilot/config.yaml")]
+        config: PathBuf,
+    },
+}
+
 pub async fn dispatch(cli: Cli) -> Result<()> {
     match cli.command {
         Commands::Setup => {
@@ -109,6 +123,9 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         }
         Commands::Run { config } => run_daemon(&config).await,
         Commands::Status { config } => show_status(&config).await,
+        Commands::Transparent {
+            command: TransparentCommand::Status { config },
+        } => show_transparent_status(&config).await,
         Commands::Add {
             config,
             name,
@@ -236,6 +253,166 @@ async fn show_status(config_path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_os = "linux"))]
+async fn show_transparent_status(_config_path: &Path) -> Result<()> {
+    println!("Transparent proxy is supported only on Linux.");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+async fn show_transparent_status(config_path: &Path) -> Result<()> {
+    let cfg = AppConfig::load_raw(config_path).await?;
+    let transparent = &cfg.routing.transparent;
+    println!("routing.transparent.enabled: {}", transparent.enabled);
+    show_xray_transparent_status(&cfg).await;
+
+    for service in ["dnsmasq", "proxy-pilot-tproxy"] {
+        let output = tokio::process::Command::new("systemctl")
+            .args(["is-active", service])
+            .output()
+            .await;
+        match output {
+            Ok(output) if !output.stdout.is_empty() => {
+                println!(
+                    "{service}: {}",
+                    String::from_utf8_lossy(&output.stdout).trim()
+                );
+            }
+            Ok(output) => {
+                let error = String::from_utf8_lossy(&output.stderr);
+                println!(
+                    "{service}: unavailable ({}, {})",
+                    output.status,
+                    error.trim()
+                );
+            }
+            Err(err) => println!("{service}: unable to run systemctl ({err})"),
+        }
+    }
+
+    show_nft_status(&transparent.nft_table, &transparent.nft_set).await;
+
+    let drop_in = &transparent.dnsmasq_conf_path;
+    match tokio::fs::metadata(drop_in).await {
+        Ok(metadata) if metadata.is_file() => println!("dnsmasq drop-in {drop_in}: present"),
+        Ok(_) => println!("dnsmasq drop-in {drop_in}: expected a regular file"),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            println!("dnsmasq drop-in {drop_in}: missing");
+        }
+        Err(err) => println!("dnsmasq drop-in {drop_in}: unavailable ({err})"),
+    }
+    show_docker_dns_status().await;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+async fn show_xray_transparent_status(cfg: &AppConfig) {
+    use crate::core::xray::transparent::{
+        has_dns_inbound, has_dns_routing_rule, has_tproxy_inbound,
+    };
+
+    if cfg.core.kind != "xray" {
+        println!(
+            "Xray config: skipped (configured core is {})",
+            cfg.core.kind
+        );
+        return;
+    }
+    let xray = XrayCore::new(
+        &cfg.core.binary_path,
+        &cfg.core.config_path,
+        cfg.core.service_name.clone(),
+    );
+    match xray.read_config_json().await {
+        Ok(config) => {
+            for (check, present) in [
+                ("tproxy-in inbound", has_tproxy_inbound(&config)),
+                ("dns-in inbound", has_dns_inbound(&config)),
+                ("dns-in routing rule", has_dns_routing_rule(&config)),
+            ] {
+                let status = if present { "present" } else { "missing" };
+                println!("Xray {check}: {status}");
+            }
+        }
+        Err(err) => println!("Xray config: unavailable ({err})"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn show_nft_status(table: &str, set: &str) {
+    let output = tokio::process::Command::new("nft")
+        .args(["--json", "--terse", "list", "ruleset"])
+        .output()
+        .await;
+    match output {
+        Ok(output) if output.status.success() => {
+            match parse_nft_status(&output.stdout, table, set) {
+                Ok((table_exists, set_exists)) => {
+                    let presence = |exists| if exists { "present" } else { "missing" };
+                    println!("nftables table inet {table}: {}", presence(table_exists));
+                    println!("nftables set @{set}: {}", presence(set_exists));
+                }
+                Err(err) => println!("nftables: invalid ruleset JSON ({err})"),
+            }
+        }
+        Ok(output) => {
+            let error = String::from_utf8_lossy(&output.stderr);
+            println!(
+                "nftables: unavailable ({}, {})",
+                output.status,
+                error.trim()
+            );
+        }
+        Err(err) => println!("nftables: unable to run nft ({err})"),
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_nft_status(raw: &[u8], table: &str, set: &str) -> serde_json::Result<(bool, bool)> {
+    #[derive(serde::Deserialize)]
+    struct Ruleset {
+        nftables: Vec<serde_json::Value>,
+    }
+
+    let ruleset: Ruleset = serde_json::from_slice(raw)?;
+    let table_exists = ruleset.nftables.iter().any(|entry| {
+        let object = &entry["table"];
+        object["family"] == "inet" && object["name"] == table
+    });
+    let set_exists = ruleset.nftables.iter().any(|entry| {
+        let object = &entry["set"];
+        object["family"] == "inet" && object["table"] == table && object["name"] == set
+    });
+    Ok((table_exists, set_exists))
+}
+
+#[cfg(target_os = "linux")]
+async fn show_docker_dns_status() {
+    let path = "/etc/docker/daemon.json";
+    match tokio::fs::read_to_string(path).await {
+        Ok(raw) => match parse_docker_dns(&raw) {
+            Ok(servers) if servers.is_empty() => println!("Docker DNS ({path}): not configured"),
+            Ok(servers) => {
+                let addresses: Vec<_> = servers.iter().map(ToString::to_string).collect();
+                println!("Docker DNS ({path}): {}", addresses.join(", "));
+            }
+            Err(err) => println!("Docker DNS ({path}): invalid configuration ({err})"),
+        },
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            println!("Docker DNS ({path}): file missing");
+        }
+        Err(err) => println!("Docker DNS ({path}): unavailable ({err})"),
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_docker_dns(raw: &str) -> serde_json::Result<Vec<std::net::IpAddr>> {
+    let mut config: serde_json::Map<String, serde_json::Value> = serde_json::from_str(raw)?;
+    config
+        .remove("dns")
+        .map_or_else(|| Ok(Vec::new()), serde_json::from_value)
+}
+
 async fn toggle_services(config_path: &Path, enable: bool) -> Result<()> {
     let core_service = AppConfig::load_raw(config_path)
         .await
@@ -294,4 +471,80 @@ async fn sync_transparent_routing(cfg: &AppConfig) -> Result<()> {
     }
     crate::core::xray::transparent::sync_dnsmasq_config(&cfg.routing).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_transparent_status_with_default_and_custom_config_paths() {
+        let default_path = Path::new("/etc/proxy-pilot/config.yaml");
+        let custom_path = Path::new("custom.yaml");
+        for (extra_args, expected_path) in [
+            (&[][..], default_path),
+            (&["--config", "custom.yaml"][..], custom_path),
+        ] {
+            let args = ["proxy-pilot", "transparent", "status"]
+                .into_iter()
+                .chain(extra_args.iter().copied());
+            let cli = Cli::try_parse_from(args).unwrap();
+            let Commands::Transparent {
+                command: TransparentCommand::Status { config },
+            } = cli.command
+            else {
+                panic!("expected transparent status");
+            };
+            assert_eq!(config, expected_path);
+        }
+    }
+
+    #[test]
+    fn parses_docker_dns_addresses() {
+        let servers =
+            parse_docker_dns(r#"{"dns":["172.17.0.1","fd00::1"],"debug":false}"#).unwrap();
+        assert_eq!(servers.len(), 2);
+        assert_eq!(servers[0].to_string(), "172.17.0.1");
+        assert_eq!(servers[1].to_string(), "fd00::1");
+        for raw in [r#"{"debug":true}"#, r#"{"dns":[]}"#] {
+            assert!(parse_docker_dns(raw).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_docker_dns_configuration() {
+        for raw in [
+            "{",
+            "[]",
+            r#"{"dns":null}"#,
+            r#"{"dns":"172.17.0.1"}"#,
+            r#"{"dns":["172.17.0.1",123]}"#,
+            r#"{"dns":["invalid"]}"#,
+        ] {
+            assert!(parse_docker_dns(raw).is_err(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn finds_only_the_configured_inet_table_and_set() {
+        let raw = br#"{"nftables":[
+            {"table":{"family":"inet","name":"custom"}},
+            {"set":{"family":"inet","table":"custom","name":"custom_v4"}},
+            {"set":{"family":"ip","table":"custom","name":"other_v4"}},
+            {"set":{"family":"inet","table":"other","name":"other_v4"}}
+        ]}"#;
+        assert_eq!(
+            parse_nft_status(raw, "custom", "custom_v4").unwrap(),
+            (true, true)
+        );
+        assert_eq!(
+            parse_nft_status(raw, "custom", "other_v4").unwrap(),
+            (true, false)
+        );
+        assert_eq!(
+            parse_nft_status(raw, "missing", "custom_v4").unwrap(),
+            (false, false)
+        );
+        assert!(parse_nft_status(br#"{}"#, "custom", "custom_v4").is_err());
+    }
 }

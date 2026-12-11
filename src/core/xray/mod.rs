@@ -31,7 +31,7 @@ impl XrayCore {
         }
     }
 
-    async fn read_config_json(&self) -> Result<Value> {
+    pub(crate) async fn read_config_json(&self) -> Result<Value> {
         let raw = tokio::fs::read_to_string(&self.config_path)
             .await
             .map_err(|err| {
