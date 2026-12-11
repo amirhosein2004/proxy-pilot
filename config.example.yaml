@@ -10,7 +10,7 @@
 # ------------------------------------------------------------------------------
 core:
   kind: "xray"                                # Proxy core type
-  binary_path: "/var/lib/proxy-pilot/bin/xray"
+  binary_path: "/usr/local/bin/xray"
   config_path: "/usr/local/etc/xray/config.json"
   service_name: "xray"                        # systemd service name
   local_proxy: "socks5h://127.0.0.1:10808"    # Fixed local proxy used for probes
