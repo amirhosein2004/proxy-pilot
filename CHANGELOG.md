@@ -4,6 +4,13 @@ All notable changes to `proxy-pilot` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0](https://github.com/amirhosein2004/proxy-pilot/compare/v1.0.1...v1.1.0) (2026-12-11)
+
+
+### Features
+
+* **install:** auto-install Xray and initialize config on macOS and Windows ([#18](https://github.com/amirhosein2004/proxy-pilot/issues/18)) ([9c3fb8d](https://github.com/amirhosein2004/proxy-pilot/commit/9c3fb8dbb65c62dd9926c19b6f07aa32fe0db7dd))
+
 ## [1.0.1](https://github.com/amirhosein2004/proxy-pilot/compare/v1.0.0...v1.0.1) (2026-12-11)
 
 
