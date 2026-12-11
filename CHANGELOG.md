@@ -4,6 +4,13 @@ All notable changes to `proxy-pilot` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0](https://github.com/amirhosein2004/proxy-pilot/compare/v0.8.0...v0.9.0) (2026-12-11)
+
+
+### Features
+
+* **xray:** add transparent proxy routing for Docker ([#11](https://github.com/amirhosein2004/proxy-pilot/issues/11)) ([97c0bd8](https://github.com/amirhosein2004/proxy-pilot/commit/97c0bd8dde8b8781352e9813c356ad28bb96c5e7))
+
 ## [0.8.0](https://github.com/amirhosein2004/proxy-pilot/compare/v0.7.1...v0.8.0) (2026-12-10)
 
 ### Features & Docs
