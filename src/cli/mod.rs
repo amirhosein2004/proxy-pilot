@@ -206,6 +206,9 @@ async fn run_daemon(config_path: &Path) -> Result<()> {
         tokio::time::sleep(Duration::from_secs(wait_secs)).await;
     };
     let notifiers = build_notifiers(&cfg)?;
+    if cfg.routing.transparent.enabled {
+        sync_transparent_routing(&cfg).await?;
+    }
     let timeout = Duration::from_secs(cfg.probe.timeout_secs);
     let core = build_core(&cfg)?;
     let probe: Box<dyn HealthProbe> =
@@ -269,5 +272,26 @@ async fn toggle_services(config_path: &Path, enable: bool) -> Result<()> {
     } else {
         println!("Disabled and stopped 'proxy-pilot' and '{}'.", core_service);
     }
+    Ok(())
+}
+
+async fn sync_transparent_routing(cfg: &AppConfig) -> Result<()> {
+    if cfg.core.kind == "xray" {
+        let xray = XrayCore::new(
+            &cfg.core.binary_path,
+            &cfg.core.config_path,
+            cfg.core.service_name.clone(),
+        );
+        let xray_changed = xray
+            .sync_transparent_inbounds(
+                cfg.routing.transparent.tproxy_port,
+                cfg.routing.transparent.dns_port,
+            )
+            .await?;
+        if xray_changed {
+            xray.reload().await?;
+        }
+    }
+    crate::core::xray::transparent::sync_dnsmasq_config(&cfg.routing).await?;
     Ok(())
 }

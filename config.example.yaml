@@ -35,6 +35,15 @@ routing:
     - "domain:gitlab.com"          # GitLab & all *.gitlab.com (registry, etc.)
     - "domain:pypi.org"            # Python pip / uv
     - "domain:pythonhosted.org"
+  # Optional: Transparent split-tunnel for Docker containers (nftables + TPROXY + dnsmasq)
+  # Uses the exact whitelist_domains above as the single source of truth.
+  transparent:
+    enabled: false
+    tproxy_port: 12345
+    dns_port: 1053
+    dnsmasq_conf_path: "/etc/dnsmasq.d/proxy-pilot.conf"
+    nft_table: "proxy_pilot"
+    nft_set: "proxy_v4"
 
 # ------------------------------------------------------------------------------
 # 3. Proxy Profiles (Failover Order: lower priority number = tried first)
