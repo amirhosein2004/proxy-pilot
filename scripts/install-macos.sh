@@ -46,10 +46,43 @@ fi
 BIN_PATH="${BIN_DIR}/proxy-pilot"
 install -m 0755 "${TMP_DIR}/${ASSET_NAME}" "${BIN_PATH}"
 
+if ! command -v xray >/dev/null 2>&1; then
+  if command -v brew >/dev/null 2>&1; then
+    echo "==> Xray not found; installing via Homebrew..."
+    brew install xray
+  else
+    echo "==> Note: Xray not found and Homebrew is not installed. Install Xray-core manually."
+  fi
+fi
+
+XRAY_BIN="$(command -v xray 2>/dev/null || echo "/usr/local/bin/xray")"
+XRAY_CONFIG="${CONFIG_DIR}/xray-config.json"
+
 mkdir -p "${CONFIG_DIR}"
+if [[ ! -s "${XRAY_CONFIG}" ]] || ! grep -q '"outbounds"' "${XRAY_CONFIG}"; then
+  echo "==> Initializing minimal Xray config at ${XRAY_CONFIG}..."
+  cat > "${XRAY_CONFIG}" <<'EOF'
+{
+  "inbounds": [
+    {
+      "port": 10808,
+      "listen": "127.0.0.1",
+      "protocol": "socks",
+      "settings": { "udp": true }
+    }
+  ],
+  "outbounds": [
+    { "tag": "direct", "protocol": "freedom" }
+  ]
+}
+EOF
+fi
+
 if [[ ! -f "${CONFIG_PATH}" ]]; then
   echo "==> Creating default config at ${CONFIG_PATH}..."
   curl -fsSL -o "${CONFIG_PATH}" "https://raw.githubusercontent.com/${REPO}/main/config.example.yaml"
+  sed -i '' "s|binary_path:.*|binary_path: \"${XRAY_BIN}\"|" "${CONFIG_PATH}"
+  sed -i '' "s|config_path:.*|config_path: \"${XRAY_CONFIG}\"|" "${CONFIG_PATH}"
   chmod 600 "${CONFIG_PATH}"
 else
   echo "==> Existing ${CONFIG_PATH} preserved."
@@ -61,6 +94,5 @@ if [[ ":${PATH}:" != *":${BIN_DIR}:"* ]]; then
   echo "Note: add ${BIN_DIR} to your PATH (e.g. export PATH=\"${BIN_DIR}:\$PATH\")."
 fi
 echo "Next steps:"
-echo "  1. Install Xray-core if needed:  brew install xray"
-echo "  2. Import your vless:// links:   proxy-pilot import --config ${CONFIG_PATH}"
-echo "  3. Run the daemon:               proxy-pilot run --config ${CONFIG_PATH}"
+echo "  1. Import your vless:// links:   proxy-pilot import --config ${CONFIG_PATH}"
+echo "  2. Run the daemon:               proxy-pilot run --config ${CONFIG_PATH}"
