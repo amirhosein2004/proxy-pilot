@@ -48,6 +48,28 @@ else
   echo "==> Xray is already installed at /usr/local/bin/xray (skipping)."
 fi
 
+XRAY_CONFIG="/usr/local/etc/xray/config.json"
+if [[ ! -s "${XRAY_CONFIG}" ]] || ! grep -q '"outbounds"' "${XRAY_CONFIG}"; then
+  echo "==> Initializing minimal Xray config at ${XRAY_CONFIG}..."
+  mkdir -p "$(dirname "${XRAY_CONFIG}")"
+  cat > "${XRAY_CONFIG}" <<'EOF'
+{
+  "inbounds": [
+    {
+      "port": 10808,
+      "listen": "127.0.0.1",
+      "protocol": "socks",
+      "settings": { "udp": true }
+    }
+  ],
+  "outbounds": [
+    { "tag": "direct", "protocol": "freedom" }
+  ]
+}
+EOF
+  systemctl restart xray || true
+fi
+
 mkdir -p "${CONFIG_DIR}"
 if [[ ! -f "${CONFIG_PATH}" ]]; then
   echo "==> Creating default config at ${CONFIG_PATH}..."
