@@ -159,11 +159,14 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
 
 pub(super) fn build_core(cfg: &AppConfig) -> Result<Box<dyn ProxyCore>> {
     match cfg.core.kind.as_str() {
-        "xray" => Ok(Box::new(XrayCore::new(
-            &cfg.core.binary_path,
-            &cfg.core.config_path,
-            cfg.core.service_name.clone(),
-        ))),
+        "xray" => Ok(Box::new(
+            XrayCore::new(
+                &cfg.core.binary_path,
+                &cfg.core.config_path,
+                cfg.core.service_name.clone(),
+            )
+            .with_transparent(cfg.routing.transparent.enabled),
+        )),
         other => Err(PilotError::Config(format!(
             "unsupported core kind: {other}"
         ))),

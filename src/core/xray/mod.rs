@@ -16,6 +16,7 @@ pub struct XrayCore {
     pub binary_path: PathBuf,
     pub config_path: PathBuf,
     pub service_name: String,
+    pub transparent_enabled: bool,
 }
 
 impl XrayCore {
@@ -28,7 +29,13 @@ impl XrayCore {
             binary_path: binary_path.into(),
             config_path: config_path.into(),
             service_name,
+            transparent_enabled: false,
         }
+    }
+
+    pub fn with_transparent(mut self, enabled: bool) -> Self {
+        self.transparent_enabled = enabled;
+        self
     }
 
     pub(crate) async fn read_config_json(&self) -> Result<Value> {
@@ -220,6 +227,17 @@ impl ProxyCore for XrayCore {
         let source_config = self.read_config_json().await?;
         benchmark::start_xray_benchmark_session(&self.binary_path, &source_config, outbound_tags)
             .await
+    }
+
+    async fn ensure_transparent_routing(&self) -> Result<bool> {
+        if !self.transparent_enabled {
+            return Ok(false);
+        }
+        transparent::ensure_transparent_policy_routing(
+            transparent::DEFAULT_TPROXY_FWMARK,
+            transparent::DEFAULT_TPROXY_ROUTE_TABLE,
+        )
+        .await
     }
 }
 
