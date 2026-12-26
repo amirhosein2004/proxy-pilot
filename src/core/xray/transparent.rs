@@ -8,6 +8,8 @@ use crate::error::{PilotError, Result};
 
 const TPROXY_INBOUND_TAG: &str = "tproxy-in";
 const DNS_INBOUND_TAG: &str = "dns-in";
+pub(crate) const DEFAULT_TPROXY_FWMARK: &str = "0x1";
+pub(crate) const DEFAULT_TPROXY_ROUTE_TABLE: u32 = 100;
 
 /// Extract a dnsmasq-compatible domain name from a `routing.whitelist_domains` entry.
 /// Returns `None` for empty entries, `regexp:` patterns, or invalid characters.
@@ -254,10 +256,186 @@ pub async fn sync_dnsmasq_config(routing: &RoutingConfig) -> Result<bool> {
     Ok(changed)
 }
 
+/// Check whether `ip -4 rule list` output already contains the TPROXY fwmark policy rule.
+/// Handles both hex (`0x1`) and decimal (`1`) fwmark formatting across `iproute2` versions.
+pub fn has_tproxy_ip_rule(ip_rule_output: &str, fwmark: &str, route_table: u32) -> bool {
+    let normalized_hex = fwmark.trim().to_ascii_lowercase();
+    let numeric_mark = normalized_hex
+        .strip_prefix("0x")
+        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        .or_else(|| normalized_hex.parse::<u32>().ok());
+    let lookup_token = format!("lookup {route_table}");
+
+    ip_rule_output.lines().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        let tokens: Vec<&str> = lower.split_whitespace().collect();
+        let has_table = tokens
+            .windows(2)
+            .any(|pair| format!("{} {}", pair[0], pair[1]) == lookup_token);
+        if !has_table {
+            return false;
+        }
+        tokens.windows(2).any(|pair| {
+            if pair[0] != "fwmark" {
+                return false;
+            }
+            let mark_part = pair[1].split('/').next().unwrap_or(pair[1]);
+            if mark_part == normalized_hex {
+                return true;
+            }
+            let parsed = mark_part
+                .strip_prefix("0x")
+                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                .or_else(|| mark_part.parse::<u32>().ok());
+            numeric_mark.is_some() && parsed == numeric_mark
+        })
+    })
+}
+
+/// Check whether `ip -4 route show table <id>` output contains the local loopback route for TPROXY.
+pub fn has_tproxy_local_route(ip_route_output: &str) -> bool {
+    ip_route_output.lines().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.contains("local")
+            && (lower.contains("default") || lower.contains("0.0.0.0/0"))
+            && lower.contains("dev lo")
+    })
+}
+
+/// Idempotently verify and restore Linux TPROXY policy routing rules (`ip rule`, `ip route`,
+/// and UFW/iptables `INPUT` mark acceptance) that can be cleared by network reloads/DHCP events.
+/// Returns `Ok(true)` if any missing rule was restored, or `Ok(false)` if everything was intact.
+#[cfg(target_os = "linux")]
+pub async fn ensure_transparent_policy_routing(fwmark: &str, route_table: u32) -> Result<bool> {
+    use tokio::process::Command;
+
+    let mut restored = false;
+    let table_str = route_table.to_string();
+
+    let rule_out = Command::new("ip")
+        .args(["-4", "rule", "list"])
+        .output()
+        .await
+        .map_err(|err| PilotError::Core(format!("failed to run 'ip -4 rule list': {err}")))?;
+    if !rule_out.status.success() {
+        return Err(PilotError::Core(format!(
+            "'ip -4 rule list' exited with status {}",
+            rule_out.status
+        )));
+    }
+    let rule_text = String::from_utf8_lossy(&rule_out.stdout);
+    if !has_tproxy_ip_rule(&rule_text, fwmark, route_table) {
+        let status = Command::new("ip")
+            .args(["-4", "rule", "add", "fwmark", fwmark, "lookup", &table_str])
+            .status()
+            .await
+            .map_err(|err| PilotError::Core(format!("failed to add tproxy ip rule: {err}")))?;
+        if !status.success() {
+            return Err(PilotError::Core(format!(
+                "'ip -4 rule add fwmark {fwmark} lookup {table_str}' failed with status {status}"
+            )));
+        }
+        restored = true;
+    }
+
+    let route_out = Command::new("ip")
+        .args(["-4", "route", "show", "table", &table_str])
+        .output()
+        .await
+        .map_err(|err| PilotError::Core(format!("failed to run 'ip -4 route show': {err}")))?;
+    let route_text = String::from_utf8_lossy(&route_out.stdout);
+    if !route_out.status.success() || !has_tproxy_local_route(&route_text) {
+        let status = Command::new("ip")
+            .args([
+                "-4",
+                "route",
+                "replace",
+                "local",
+                "0.0.0.0/0",
+                "dev",
+                "lo",
+                "table",
+                &table_str,
+            ])
+            .status()
+            .await
+            .map_err(|err| {
+                PilotError::Core(format!("failed to restore tproxy local route: {err}"))
+            })?;
+        if !status.success() {
+            return Err(PilotError::Core(format!(
+                "'ip -4 route replace local 0.0.0.0/0 dev lo table {table_str}' failed with status {status}"
+            )));
+        }
+        restored = true;
+    }
+
+    if let Ok(check) = Command::new("iptables")
+        .args([
+            "-C", "INPUT", "-m", "mark", "--mark", fwmark, "-j", "ACCEPT",
+        ])
+        .output()
+        .await
+        && !check.status.success()
+    {
+        let status = Command::new("iptables")
+            .args([
+                "-I", "INPUT", "1", "-m", "mark", "--mark", fwmark, "-j", "ACCEPT",
+            ])
+            .status()
+            .await;
+        if let Ok(s) = status
+            && s.success()
+        {
+            restored = true;
+        }
+    }
+
+    if restored {
+        tracing::warn!(
+            fwmark = fwmark,
+            route_table = route_table,
+            "restored missing transparent TPROXY policy routing rules"
+        );
+    }
+
+    Ok(restored)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub async fn ensure_transparent_policy_routing(_fwmark: &str, _route_table: u32) -> Result<bool> {
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn detects_tproxy_ip_rule_across_hex_and_decimal_formats() {
+        let missing = "0:\tfrom all lookup local\n32766:\tfrom all lookup main\n";
+        assert!(!has_tproxy_ip_rule(missing, "0x1", 100));
+
+        let hex_present = "0:\tfrom all lookup local\n32765:\tfrom all fwmark 0x1 lookup 100\n";
+        assert!(has_tproxy_ip_rule(hex_present, "0x1", 100));
+
+        let dec_present = "32765:\tfrom all fwmark 1/0xffffffff lookup 100\n";
+        assert!(has_tproxy_ip_rule(dec_present, "0x1", 100));
+
+        let wrong_table = "32765:\tfrom all fwmark 0x1 lookup 200\n";
+        assert!(!has_tproxy_ip_rule(wrong_table, "0x1", 100));
+    }
+
+    #[test]
+    fn detects_tproxy_local_loopback_route() {
+        assert!(has_tproxy_local_route("local default dev lo scope host \n"));
+        assert!(has_tproxy_local_route(
+            "local 0.0.0.0/0 dev lo scope host\n"
+        ));
+        assert!(!has_tproxy_local_route(""));
+        assert!(!has_tproxy_local_route("default via 10.0.0.1 dev eth0\n"));
+    }
 
     #[test]
     fn renders_dnsmasq_rules_from_whitelist_and_skips_invalid_entries() {

@@ -35,4 +35,11 @@ pub trait ProxyCore: Send + Sync {
     ) -> Result<Option<Box<dyn BenchmarkSession>>> {
         Ok(None)
     }
+
+    /// Optionally verify and self-heal transparent proxy runtime policy routing rules
+    /// (e.g., Linux TPROXY `ip rule`, `ip route`, and firewall mark acceptance).
+    /// Returns `Ok(true)` if missing rules were restored, or `Ok(false)` if intact or N/A.
+    async fn ensure_transparent_routing(&self) -> Result<bool> {
+        Ok(false)
+    }
 }

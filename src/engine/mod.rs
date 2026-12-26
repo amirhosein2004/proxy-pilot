@@ -76,9 +76,15 @@ impl Watchdog {
         } else {
             None
         };
+        let mut tproxy_ticker = if self.config.routing.transparent.enabled {
+            Some(tokio::time::interval(Duration::from_secs(60)))
+        } else {
+            None
+        };
         tracing::info!(
             core = self.core.name(),
             benchmark_interval_secs = bench_secs,
+            transparent_enabled = self.config.routing.transparent.enabled,
             "proxy-pilot watchdog started"
         );
 
@@ -98,6 +104,17 @@ impl Watchdog {
                 } => {
                     if let Err(err) = self.run_periodic_benchmark().await {
                         tracing::error!(error = %err, "periodic background benchmark failed");
+                    }
+                }
+                _ = async {
+                    if let Some(interval) = tproxy_ticker.as_mut() {
+                        interval.tick().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    if let Err(err) = self.core.ensure_transparent_routing().await {
+                        tracing::warn!(error = %err, "transparent TPROXY self-heal check failed");
                     }
                 }
                 _ = tokio::signal::ctrl_c() => {
