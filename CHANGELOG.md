@@ -4,6 +4,13 @@ All notable changes to `proxy-pilot` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1](https://github.com/amirhosein2004/proxy-pilot/compare/v1.1.0...v1.1.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **transparent:** self-heal missing TPROXY policy routing rules in watchdog ([#21](https://github.com/amirhosein2004/proxy-pilot/issues/21)) ([35915cc](https://github.com/amirhosein2004/proxy-pilot/commit/35915cc4d0dec9ada722dca3d6f349b15c180690))
+
 ## [1.1.0](https://github.com/amirhosein2004/proxy-pilot/compare/v1.0.1...v1.1.0) (2026-12-11)
 
 
